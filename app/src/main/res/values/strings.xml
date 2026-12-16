@@ -30,6 +30,10 @@
     <string name="add_error_encryption">This printer only accepts encrypted connections, which Platen does not support yet.</string>
     <string name="add_error_secure">Encrypted ipps:// addresses are not supported yet. Use the plain address of the printer.</string>
     <string name="add_error_auth">This printer asks for a user name and password, which Platen does not support yet.</string>
+    <string name="add_auth_title">The print server asks for a user name and password</string>
+    <string name="add_auth_user">User name</string>
+    <string name="add_auth_password">Password</string>
+    <string name="add_auth_button">Connect</string>
     <string name="add_nearby_title">Printers on your network</string>
     <string name="add_nearby_searching">Looking for printers…</string>
     <string name="add_nearby_none">None found yet. Enter the address below if you know it.</string>
@@ -159,6 +163,14 @@
     <string name="setting_tray">Paper tray</string>
     <string name="tray_auto">Automatic</string>
     <string name="section_notes_hint">What Platen will do with your choices on this printer</string>
+    <string name="section_presets">Presets</string>
+    <string name="section_presets_hint">Save the settings you use often, then apply them with one tap. Presets work on any printer: Platen adapts them to the one you pick.</string>
+    <string name="preset_none">No saved presets yet. Dial in the settings you want, then save them here.</string>
+    <string name="preset_save">Save current settings as preset…</string>
+    <string name="preset_save_title">Save preset</string>
+    <string name="preset_name_label">Preset name</string>
+    <string name="preset_save_confirm">Save</string>
+    <string name="preset_delete">Delete preset %1$s</string>
     <string name="section_basic_hint">Copies and colour</string>
     <string name="section_sides">Two-sided</string>
     <string name="section_sides_hint">Print on one or both sides of the paper</string>
@@ -228,13 +240,19 @@
 
     <!-- Failures -->
     <string name="fail_unreachable">Could not reach the printer. Check that it is on and on the same Wi-Fi.</string>
-    <string name="fail_auth">The printer wants a user name and password, which Platen does not support yet.</string>
+    <string name="fail_auth">The print server wants a user name and password. Remove the printer and add it again to enter credentials.</string>
     <string name="fail_encryption">The printer only accepts encrypted connections, which Platen does not support yet.</string>
     <string name="fail_certificate">The printer\'s security certificate is not trusted.</string>
     <string name="fail_rejected">The printer refused the job: %1$s</string>
     <string name="fail_preparation">Platen could not prepare the document: %1$s</string>
     <string name="fail_usb">USB problem: %1$s</string>
     <string name="fail_unexpected">Something unexpected went wrong.</string>
+
+    <!-- System print service: messages the system print UI shows for jobs that came from other apps -->
+    <string name="printservice_printer_unknown">Platen no longer knows this printer. Open Platen and add it again.</string>
+    <string name="printservice_job_busy">A print job is already running in Platen. Wait for it to finish.</string>
+    <string name="printservice_job_detached">Platen sent the job, but the printer stopped answering, so Platen cannot confirm that it finished. Check the printer.</string>
+    <string name="printservice_blocked_reload">Platen is waiting for the paper to be turned over for the back sides.</string>
 
     <!-- Printer issues -->
     <string name="issue_paper_out">The printer is out of paper.</string>

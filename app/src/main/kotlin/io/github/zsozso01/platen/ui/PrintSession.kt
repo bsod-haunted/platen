@@ -13,6 +13,8 @@ import io.github.zsozso01.platen.core.engine.printsBothSides
 import io.github.zsozso01.platen.core.layout.LayoutPlan
 import io.github.zsozso01.platen.core.layout.LayoutPlanner
 import io.github.zsozso01.platen.core.layout.SheetFaces
+import io.github.zsozso01.platen.core.model.ColorMode
+import io.github.zsozso01.platen.core.model.MarginSetting
 import io.github.zsozso01.platen.core.model.MediaSize
 import io.github.zsozso01.platen.core.model.PageSelection
 import io.github.zsozso01.platen.core.model.PrintSettings
@@ -21,6 +23,7 @@ import io.github.zsozso01.platen.core.model.PrinterIssue
 import io.github.zsozso01.platen.core.model.PrinterState
 import io.github.zsozso01.platen.core.model.Scaling
 import io.github.zsozso01.platen.data.SavedPrinter
+import io.github.zsozso01.platen.data.SavedPreset
 import io.github.zsozso01.platen.job.RefCountedDocument
 import io.github.zsozso01.platen.job.asSource
 import io.github.zsozso01.platen.job.renderSideBitmap
@@ -67,6 +70,8 @@ data class PrintUiState(
     val customMarginMm: String = "10",
     val plan: PlanState = PlanState.None,
     val layout: LayoutPlan? = null,
+    /** Saved settings presets, newest save last. */
+    val presets: List<SavedPreset> = emptyList(),
     /** What the preview shows; null while there is nothing to lay out. */
     val sheetPreview: SheetPreview? = null,
     /** Index of the sheet shown in [sheetPreview]. */
@@ -118,6 +123,7 @@ class PrintSession(
 
     init {
         _state.value.printer?.let(::loadCapabilities)
+        scope.launch { container.presetStore.presets.collect { list -> _state.update { it.copy(presets = list) } } }
         scope.launch {
             _state.map { Triple(it.settings, (it.caps as? CapsState.Ready)?.capabilities, it.previewSheet) }
                 .distinctUntilChanged()
@@ -160,6 +166,42 @@ class PrintSession(
 
     fun setCustomMargin(text: String) {
         _state.update { it.copy(customMarginMm = text) }
+    }
+
+    // --- presets ------------------------------------------------------------------------------------------
+
+    /** Saves the current settings under [name]; a preset of the same name is replaced. Blank names do nothing. */
+    fun savePreset(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        container.presetStore.save(SavedPreset(trimmed, _state.value.settings))
+    }
+
+    fun deletePreset(name: String) {
+        container.presetStore.remove(name)
+    }
+
+    /** Applies a preset: the settings are replaced wholesale; the derived text fields follow. */
+    fun applyPreset(preset: SavedPreset) {
+        _state.update { s ->
+            s.copy(
+                settings = preset.settings,
+                pageRangeText = PageSelection.formatRanges(preset.settings.pages.ranges),
+                customMarginMm = uniformMarginText(preset.settings.margins) ?: s.customMarginMm,
+                previewSheet = 0,
+            )
+        }
+    }
+
+    /** The margin field only edits uniform margins; show a stored value only when it is one. */
+    private fun uniformMarginText(margins: MarginSetting): String? {
+        if (margins !is MarginSetting.Custom) return null
+        val m = margins.margins
+        return if (m.top == m.right && m.right == m.bottom && m.bottom == m.left) {
+            (m.top / 100.0).toString().removeSuffix(".0")
+        } else {
+            null
+        }
     }
 
     fun setPreviewSheet(index: Int) {

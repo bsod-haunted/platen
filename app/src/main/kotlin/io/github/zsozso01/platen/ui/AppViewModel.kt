@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import io.github.zsozso01.platen.AppContainer
 import io.github.zsozso01.platen.core.model.PrinterIssue
 import io.github.zsozso01.platen.core.model.PrinterState
+import io.github.zsozso01.platen.data.SavedCredentials
 import io.github.zsozso01.platen.data.SavedPrinter
 import io.github.zsozso01.platen.data.SavedUsb
 import io.github.zsozso01.platen.job.RefCountedDocument
@@ -14,6 +15,7 @@ import io.github.zsozso01.platen.platform.usb.AttachedUsbPrinter
 import io.github.zsozso01.platen.platform.render.DocumentOpenException
 import io.github.zsozso01.platen.route.ipp.AddressProbeException
 import io.github.zsozso01.platen.route.ipp.IppAddressProbe
+import io.github.zsozso01.platen.protocol.ipp.PrinterCredentials
 import io.github.zsozso01.platen.transport.network.DiscoveredPrinter
 import io.github.zsozso01.platen.transport.network.PrinterAddress
 import io.github.zsozso01.platen.transport.network.TcpConnector
@@ -55,6 +57,12 @@ sealed interface AddResult {
     data class Added(val printer: SavedPrinter) : AddResult
     data object InvalidAddress : AddResult
     data class Failed(val reason: AddressProbeException.Reason) : AddResult
+}
+
+/** Why a print job could not be submitted. */
+enum class JobAddError {
+    /** The printer or print server asked for credentials; the user has to supply them. */
+    NEEDS_CREDENTIALS,
 }
 
 sealed interface OpenResult {
@@ -142,11 +150,11 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
             .fold({ PrinterStatus.Online(it.state, it.issues) }, { PrinterStatus.Unreachable })
     }
 
-    suspend fun addPrinter(text: String): AddResult {
+    suspend fun addPrinter(text: String, credentials: PrinterCredentials? = null): AddResult {
         val address = PrinterAddress.parse(text) ?: return AddResult.InvalidAddress
         return withContext(Dispatchers.IO) {
             try {
-                val found = IppAddressProbe.probe(address) { TcpConnector(it.host, it.port, connectTimeoutMillis = 4_000) }
+                val found = IppAddressProbe.probe(address, { TcpConnector(it.host, it.port, connectTimeoutMillis = 4_000) }, credentials)
                 val saved = SavedPrinter(
                     id = "ipp:${address.hostHeader}${found.path}",
                     name = found.probe.makeAndModel?.takeIf { it.isNotBlank() } ?: address.host,
@@ -154,6 +162,7 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
                     port = address.port,
                     path = found.path,
                     makeAndModel = found.probe.makeAndModel,
+                    credentials = credentials?.let { SavedCredentials(it.userName, it.password) },
                 )
                 container.printerStore.add(saved)
                 _selectedPrinterId.value = saved.id
@@ -214,6 +223,14 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
     fun removePrinter(id: String) {
         container.printerStore.remove(id)
         _statuses.update { it - id }
+    }
+
+    /** Remembers credentials the user typed for a print server that asked, so the next job uses them. */
+    fun saveCredentials(id: String, credentials: PrinterCredentials) {
+        val printer = printers.value.firstOrNull { it.id == id } ?: return
+        container.printerStore.add(printer.copy(credentials = SavedCredentials(credentials.userName, credentials.password)))
+        _statuses.update { it + (id to PrinterStatus.Checking) }
+        refreshStatuses()
     }
 
     // --- documents --------------------------------------------------------------------------------

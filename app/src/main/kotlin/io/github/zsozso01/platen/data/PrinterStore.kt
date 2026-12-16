@@ -8,7 +8,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import java.io.File
 
 /**
  * How to recognise a printer on the USB cable. The system name of a USB device changes on every replug, so
@@ -24,6 +23,15 @@ data class SavedUsb(
 )
 
 /**
+ * Credentials for a print server that asks for them. Stored encrypted at rest: the printer list
+ * (including these fields) is written through an Android Keystore key, so they never sit on disk in
+ * the clear — see [KeystorePrinterListFile] and docs/adr/0011. A password never leaves the device
+ * except as HTTP Basic authentication to the printer itself.
+ */
+@Serializable
+data class SavedCredentials(val userName: String, val password: String)
+
+/**
  * A printer the user added, as stored on disk. Only what is needed to reach it again; capabilities are
  * asked afresh each time. A network printer has [host], [port] and [path]; a USB printer has [usb] instead.
  */
@@ -36,6 +44,8 @@ data class SavedPrinter(
     val path: String = "",
     val makeAndModel: String? = null,
     val usb: SavedUsb? = null,
+    /** Credentials for a print server that asks for them (CUPS with `AuthType Default`). Null: none. */
+    val credentials: SavedCredentials? = null,
 ) {
     val hostHeader: String get() = if (port == 631) host else "$host:$port"
     val uri: String get() = "ipp://$hostHeader$path"
@@ -59,10 +69,11 @@ data class SavedPrinter(
 private data class PrinterFile(val version: Int = 1, val printers: List<SavedPrinter> = emptyList())
 
 /**
- * The user's printers, kept in one small JSON file. Writes are atomic (temp file then rename) and a file
- * that cannot be read is set aside rather than deleted, so a crash or a bad edit never loses the list.
+ * The user's printers, kept in one small list. Writes are atomic (temp file then rename) and a stored
+ * list that cannot be read is set aside rather than deleted, so a crash or a bad edit never loses the
+ * list. How the bytes are kept on disk is up to the [PrinterListFile] given to the constructor.
  */
-class PrinterStore(private val file: File) {
+class PrinterStore(private val storage: PrinterListFile) {
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true; encodeDefaults = true }
     private val state = MutableStateFlow(load())
     val printers: StateFlow<List<SavedPrinter>> = state.asStateFlow()
@@ -83,22 +94,16 @@ class PrinterStore(private val file: File) {
     }
 
     private fun load(): List<SavedPrinter> {
-        if (!file.exists()) return emptyList()
+        val bytes = storage.read() ?: return emptyList()
         return try {
-            json.decodeFromString<PrinterFile>(file.readText()).printers
+            json.decodeFromString<PrinterFile>(bytes.decodeToString()).printers
         } catch (e: Exception) {
-            file.renameTo(File(file.parentFile, file.name + ".unreadable"))
+            storage.setAsideUnreadable()
             emptyList()
         }
     }
 
     private fun save(list: List<SavedPrinter>) {
-        file.parentFile?.mkdirs()
-        val temp = File(file.parentFile, file.name + ".tmp")
-        temp.writeText(json.encodeToString(PrinterFile.serializer(), PrinterFile(printers = list)))
-        if (!temp.renameTo(file)) {
-            file.delete()
-            check(temp.renameTo(file)) { "Could not save the printer list" }
-        }
+        storage.write(json.encodeToString(PrinterFile.serializer(), PrinterFile(printers = list)).toByteArray())
     }
 }

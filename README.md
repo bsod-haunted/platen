@@ -71,7 +71,8 @@ module, not touching the rest. Details in [docs/ARCHITECTURE.md](docs/ARCHITECTU
 | ✅ Rendering with Android's own `PdfRenderer` in bounded-memory bands, including sideways pages and several pages per sheet | 25 instrumented tests on an emulator |
 | ✅ Finding printers automatically with mDNS (`NsdManager`), shown in the Add dialog | interpretation of DNS-SD records is unit-tested; **discovery itself is unverified**: the emulator has no printers to find |
 | 🚧 The first test on a real printer | needs hardware |
-| 📋 Saved presets, Android print service, translations | see [roadmap](docs/ROADMAP.md) |
+| ✅ Saved settings presets (global, stored as plain JSON, applied by name) | unit-tested; verified on an emulator |
+| 📋 Android print service, translations | see [roadmap](docs/ROADMAP.md) |
 
 ## First validation printers
 

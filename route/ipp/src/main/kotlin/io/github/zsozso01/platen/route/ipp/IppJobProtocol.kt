@@ -10,6 +10,7 @@ import io.github.zsozso01.platen.core.model.PrinterIssue
 import io.github.zsozso01.platen.core.model.PrinterState
 import io.github.zsozso01.platen.core.model.Severity
 import io.github.zsozso01.platen.protocol.ipp.IppClient
+import io.github.zsozso01.platen.protocol.ipp.PrinterCredentials
 import io.github.zsozso01.platen.protocol.ipp.IppConnection
 import io.github.zsozso01.platen.protocol.ipp.IppConnector
 import io.github.zsozso01.platen.protocol.ipp.IppDocument
@@ -38,6 +39,8 @@ public class IppEndpoint(
      * response without framing is an error rather than something to wait out.
      */
     public val persistentConnection: Boolean = false,
+    /** Sent as HTTP Basic authentication when the server demands credentials. Null: send none. */
+    public val credentials: PrinterCredentials? = null,
 )
 
 /**
@@ -61,6 +64,7 @@ public class IppJobProtocol(
             path = endpoint.path,
             sendConnectionClose = !endpoint.persistentConnection,
             allowReadToEnd = !endpoint.persistentConnection,
+            credentials = endpoint.credentials,
         ),
         endpoint.printerUri,
         endpoint.userName,

@@ -6,6 +6,7 @@ import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.Base64
 
 /**
  * A bidirectional byte pipe to a printer's IPP endpoint. Implemented over TCP and TLS sockets by the
@@ -80,6 +81,8 @@ public class IppHttpTransport(
      * response without framing is reported as an error instead.
      */
     private val allowReadToEnd: Boolean = true,
+    /** Sent as HTTP Basic authentication (`Authorization: Basic ...`) when the server demands credentials. */
+    private val credentials: PrinterCredentials? = null,
 ) {
     /**
      * Sends [ipp] followed by [document] and returns the response. [onBytesSent] receives the running
@@ -124,6 +127,7 @@ public class IppHttpTransport(
             append("Accept-Encoding: identity\r\n")
             if (sendConnectionClose) append("Connection: close\r\n")
             for ((k, v) in extraHeaders) append(k).append(": ").append(v).append("\r\n")
+            credentials?.let { append("Authorization: Basic ").append(Base64.getEncoder().encodeToString("${it.userName}:${it.password}".toByteArray(Charsets.ISO_8859_1))).append("\r\n") }
             if (total != null) append("Content-Length: ").append(total).append("\r\n") else append("Transfer-Encoding: chunked\r\n")
             append("\r\n")
         }

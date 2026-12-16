@@ -100,6 +100,7 @@ class JobManager(
     private var currentPlan: PrintPlan? = null
     private var options = ManualDuplexOptions()
     private var passIndex = 0
+    private var eventCallback: ((JobEvent) -> Unit)? = null
 
     /** The faces of one pass in the order the printer gets them, as side indices. Mirrors what the engine sends. */
     private fun facesOfPass(index: Int): List<Int?> {
@@ -124,19 +125,25 @@ class JobManager(
 
     val isBusy: Boolean get() = _state.value?.isRunning == true
 
-    /** Starts printing. Takes its own claim on [document]; the caller keeps theirs. Returns false if a job is already running. */
+    /**
+     * Starts printing. Takes its own claim on [document]; the caller keeps theirs. Returns false if a job
+     * is already running. [onEvent], if given, is called for every event the job publishes, on the job's
+     * own thread; the last call is the terminal one (Completed, Canceled, Failed or Detached).
+     */
     fun start(
         document: RefCountedDocument,
         printer: SavedPrinter,
         capabilities: PrinterCapabilities?,
         settings: PrintSettings,
         plan: PrintPlan? = null,
+        onEvent: ((JobEvent) -> Unit)? = null,
     ): Boolean {
         if (isBusy) return false
         val held = document.retain() ?: return false
         currentPlan = plan
         options = ManualDuplexOptions(reverseBackOrder = settings.manualBacksLastToFirst)
         passIndex = 0
+        eventCallback = onEvent
         val reload = plan?.let { reloadUi(it) }
         _state.value = JobUiState(document.name, printer.name, faces = facesOfPass(0), reload = reload)
         if (plan != null && plan.route == RouteKind.RASTER) {
@@ -221,6 +228,11 @@ class JobManager(
         when (event) {
             JobEvent.Completed, JobEvent.Canceled, is JobEvent.Failed, is JobEvent.Detached, is JobEvent.Attention, JobEvent.NeedsReload ->
                 diagnostics.log("job: ${event::class.simpleName}${(event as? JobEvent.Failed)?.let { " ${it.failure::class.simpleName}" }.orEmpty()}")
+            else -> Unit
+        }
+        eventCallback?.invoke(event)
+        when (event) {
+            JobEvent.Completed, JobEvent.Canceled, is JobEvent.Failed, is JobEvent.Detached -> eventCallback = null
             else -> Unit
         }
         _state.update { current ->

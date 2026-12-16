@@ -61,5 +61,29 @@
             android:name=".job.PrintJobService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <!-- Makes Platen's printers show up in the system print dialog, so any app can print through
+             them. The signature permission keeps other apps from binding; the system print spooler
+             holds it, being platform-signed. -->
+        <service
+            android:name=".printservice.PlatenPrintService"
+            android:exported="true"
+            android:permission="android.permission.BIND_PRINT_SERVICE">
+            <intent-filter>
+                <action android:name="android.printservice.PrintService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.printservice"
+                android:resource="@xml/print_service" />
+        </service>
+
+        <!-- Started by the system print spooler when the user taps Platen in its "Add printer" screen
+             (named by android:addPrintersActivity in res/xml/print_service.xml). It must be exported:
+             the spooler only starts exported activities. It is a trampoline onto MainActivity's
+             add-printer dialog, so it shows nothing of its own. -->
+        <activity
+            android:name=".printservice.AddPrintersActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
     </application>
 </manifest>

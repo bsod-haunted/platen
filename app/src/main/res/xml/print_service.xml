@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Describes the Platen print service to the system print spooler (PrintService.SERVICE_META_DATA,
+     read by the framework's PrintServiceInfo). android:addPrintersActivity names the activity the
+     system's "Add printer" screen starts when the user taps Platen; without it that screen shows
+     "Cannot add printers" and ignores taps (see the spooler's AddPrinterActivity). The activity must
+     be exported — the spooler only starts exported ones. Platen has no service-specific settings or
+     advanced options activity, so those attributes stay unset. See docs/adr/0012. -->
+<print-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:addPrintersActivity="io.github.zsozso01.platen.printservice.AddPrintersActivity" />

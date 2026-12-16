@@ -26,10 +26,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import io.github.zsozso01.platen.R
 import io.github.zsozso01.platen.platform.usb.AttachedUsbPrinter
 import io.github.zsozso01.platen.route.ipp.AddressProbeException
+import io.github.zsozso01.platen.protocol.ipp.PrinterCredentials
 import io.github.zsozso01.platen.transport.network.DiscoveredPrinter
 import kotlinx.coroutines.launch
 
@@ -38,33 +40,52 @@ fun AddPrinterDialog(
     discovered: List<DiscoveredPrinter>,
     usbPrinters: List<AttachedUsbPrinter>,
     onDismiss: () -> Unit,
-    add: suspend (String) -> AddResult,
+    add: suspend (String, PrinterCredentials?) -> AddResult,
     addUsb: suspend (AttachedUsbPrinter) -> AddUsbResult,
 ) {
     var text by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<Int?>(null) }
     var usbFailure by remember { mutableStateOf<String?>(null) }
+    /** The address a print server asked credentials for; while set, a user name and password are shown. */
+    var pendingAuth by remember { mutableStateOf<String?>(null) }
+    var authUser by remember { mutableStateOf("") }
+    var authPassword by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
-    fun submit(address: String = text) {
+    fun submit(address: String = text, credentials: PrinterCredentials? = null) {
         if (busy || address.isBlank()) return
         busy = true
         error = null
         scope.launch {
-            when (val result = add(address)) {
+            when (val result = add(address, credentials)) {
                 is AddResult.Added -> onDismiss()
                 AddResult.InvalidAddress -> error = R.string.add_invalid
-                is AddResult.Failed -> error = when (result.reason) {
-                    AddressProbeException.Reason.UNREACHABLE -> R.string.add_error_unreachable
-                    AddressProbeException.Reason.NOT_A_PRINTER -> R.string.add_error_not_a_printer
-                    AddressProbeException.Reason.ENCRYPTION_REQUIRED -> R.string.add_error_encryption
-                    AddressProbeException.Reason.SECURE_NOT_SUPPORTED -> R.string.add_error_secure
-                    AddressProbeException.Reason.AUTHENTICATION_REQUIRED -> R.string.add_error_auth
+                is AddResult.Failed -> when (result.reason) {
+                    AddressProbeException.Reason.AUTHENTICATION_REQUIRED_CREDENTIALS -> {
+                        // The print server wants credentials: ask for them, then retry once.
+                        pendingAuth = address
+                        authUser = ""
+                        authPassword = ""
+                        error = null
+                    }
+                    else -> error = when (result.reason) {
+                        AddressProbeException.Reason.UNREACHABLE -> R.string.add_error_unreachable
+                        AddressProbeException.Reason.NOT_A_PRINTER -> R.string.add_error_not_a_printer
+                        AddressProbeException.Reason.ENCRYPTION_REQUIRED -> R.string.add_error_encryption
+                        AddressProbeException.Reason.SECURE_NOT_SUPPORTED -> R.string.add_error_secure
+                        AddressProbeException.Reason.AUTHENTICATION_REQUIRED -> R.string.add_error_auth
+                        AddressProbeException.Reason.AUTHENTICATION_REQUIRED_CREDENTIALS -> R.string.add_error_auth
+                    }
                 }
             }
             busy = false
         }
+    }
+
+    fun submitAuth() {
+        if (busy || pendingAuth == null) return
+        submit(pendingAuth!!, PrinterCredentials(authUser.trim(), authPassword))
     }
 
     fun submitUsb(printer: AttachedUsbPrinter) {
@@ -134,6 +155,26 @@ fun AddPrinterDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     supportingText = { Text(stringResource(error ?: R.string.add_address_help)) },
                 )
+                if (pendingAuth != null) {
+                    Text(stringResource(R.string.add_auth_title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+                    OutlinedTextField(
+                        value = authUser,
+                        onValueChange = { authUser = it },
+                        label = { Text(stringResource(R.string.add_auth_user)) },
+                        singleLine = true,
+                        enabled = !busy,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                    )
+                    OutlinedTextField(
+                        value = authPassword,
+                        onValueChange = { authPassword = it },
+                        label = { Text(stringResource(R.string.add_auth_password)) },
+                        singleLine = true,
+                        enabled = !busy,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    )
+                }
                 if (busy) {
                     Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.padding(end = 12.dp).size(18.dp), strokeWidth = 2.dp)
@@ -142,7 +183,7 @@ fun AddPrinterDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = ::submit, enabled = !busy && text.isNotBlank()) { Text(stringResource(R.string.add_button)) } },
+        confirmButton = { TextButton(onClick = { if (pendingAuth != null) submitAuth() else submit() }, enabled = !busy && (pendingAuth != null || text.isNotBlank())) { Text(stringResource(if (pendingAuth != null) R.string.add_auth_button else R.string.add_button)) } },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.cancel)) } },
     )
 }

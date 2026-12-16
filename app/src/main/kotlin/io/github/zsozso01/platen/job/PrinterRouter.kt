@@ -4,6 +4,7 @@ import io.github.zsozso01.platen.core.engine.JobProtocol
 import io.github.zsozso01.platen.data.SavedPrinter
 import io.github.zsozso01.platen.platform.usb.AttachedUsbPrinter
 import io.github.zsozso01.platen.platform.usb.UsbPrinterMonitor
+import io.github.zsozso01.platen.protocol.ipp.PrinterCredentials
 import io.github.zsozso01.platen.route.ipp.IppEndpoint
 import io.github.zsozso01.platen.route.ipp.IppJobProtocol
 import io.github.zsozso01.platen.route.usb.UsbJobProtocol
@@ -30,7 +31,8 @@ class PrinterRouter(private val usb: UsbPrinterMonitor, private val diagnostics:
     fun open(printer: SavedPrinter, connectTimeoutMillis: Int = 4_000): PrinterRoute {
         val saved = printer.usb
         if (saved == null) {
-            val endpoint = IppEndpoint(TcpConnector(printer.host, printer.port, connectTimeoutMillis = connectTimeoutMillis), printer.hostHeader, printer.path, printer.uri)
+            val credentials = printer.credentials?.let { PrinterCredentials(it.userName, it.password) }
+            val endpoint = IppEndpoint(TcpConnector(printer.host, printer.port, connectTimeoutMillis = connectTimeoutMillis), printer.hostHeader, printer.path, printer.uri, credentials = credentials)
             return PrinterRoute(IppJobProtocol(endpoint, pollIntervalMillis = 1_000))
         }
         val attached = attachedFor(printer) ?: throw IOException("The printer is not connected")

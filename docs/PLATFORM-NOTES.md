@@ -64,13 +64,53 @@ real hardware are marked **unverified**; test them on a device before relying on
   is one reason Platen carries its own small HTTP client.
 * Prefer IPPS with trust-on-first-use certificate pinning keyed by printer UUID (printers use self-signed certificates).
 
-## Android's `PrintService` API (a later milestone)
+## Android's `PrintService` API (verified on a device, API 36)
 
 * A service receives the document as a **PDF through a non-seekable pipe**. The framework does **not** apply
   page ranges: `getPages()` are indices into the file that was written, and `getCopies()` is the service's job.
-* `PrintAttributes` cannot express tray, finishing, quality, n-up or paper type; those need an advanced-options
+  `PrintAttributes` cannot express tray, finishing, quality, n-up or paper type; those need an advanced-options
   activity (a key/value bundle of strings and ints).
-* The system keeps the service bound while jobs run, so it needs no foreground service of its own.
+* **Every framework printing object enforces the main thread** — all `PrintJob` methods, and the discovery
+  session's mutators (`addPrinters`, `removePrinters`, even `isDestroyed()`). Calling one from a background
+  thread throws `IllegalAccessError` and takes the process down. Read framework state on the main thread, pass
+  plain values to the background, post end states back.
+* The framework only lets a printer be printed to when its `PrinterInfo` carries **capabilities** and a status
+  other than `UNAVAILABLE` (the dialog's `canPrint` check). `PrinterCapabilitiesInfo.Builder.build()` insists on
+  a media size, a resolution and a colour mode, each **with a default**, plus non-null margins — a printer that
+  says nothing still needs a complete, if conservative, capability report. `STATUS_IDLE` is 1, not 0.
+* The job state machine is strict: `start()` only from QUEUED or BLOCKED, `complete()` only from STARTED,
+  `fail()`/`cancel()` from any non-terminal state. A manual-duplex wait maps onto `block()` and is lifted with
+  another `start()` once the job moves on.
+* **The framework wraps every callback in a fresh `PrintJob` object** — the one handed to `onPrintJobQueued`
+  is not the same instance as the one handed to `onRequestCancelPrintJob`. Never identify a job by object
+  identity; use `PrintJobInfo.getId()` (a `PrintJobId`, value equality). A cancel that arrives while the job
+  is still being set up (copied, probed, planned) must be remembered and honoured when the job reaches the
+  engine, or it is dropped and the document prints in full.
+* `PageRange` is 0-based inclusive (`ALL_PAGES` is `(0, Integer.MAX_VALUE)`); Platen counts from 1. On API 36
+  the page ranges getter is `PrintJobInfo.getPages()`; newer sources call it `getPageRanges()`. `getCopies()`
+  returns 0 when the app did not set it.
+* The system keeps the service bound while jobs run, so it needs no foreground service of its own; Platen still
+  runs its own `PrintJobService` to keep the process alive during long jobs, as it does for app jobs.
+* The spooler's dialog holds the job in CREATED until the document adapter's layout completes; the print button
+  stays disabled until then. Stale framework state from a crashed service can leave a printer marked unavailable
+  until the next discovery round re-reports it.
+* A print service's lifecycle lives in **system_server** (`PrintManagerService`/`UserState`), not in the spooler:
+  it binds every service not listed in the secure setting `disabled_print_services`. That setting is
+  **colon-separated** (`pkg/pkg.Class` entries) and watched live, so toggling a service through it is a reliable
+  way to force a clean unbind/rebind when a service process was killed and the framework's binding went stale —
+  which it does not always recover from on its own, even though `UserState.onServiceDied` schedules a restart.
+  Observed on LineageOS after repeated `am force-stop` of a service's app: `dumpsys print` listed the service as
+  active and "discovering", `is_bound=false` forever, and none of its printers ever reached the dialog until the
+  setting was toggled. See docs/INVESTIGATION-2026-12-16-print-dialog-usb.md.
+* A print service's meta-data XML (`res/xml/print_service.xml`, named by the `android.printservice` meta-data)
+  accepts three optional attributes the framework parses into `PrintServiceInfo`: `android:settingsActivity`,
+  `android:addPrintersActivity`, `android:advancedPrintOptionsActivity` (all public framework attrs). The
+  spooler's "Add printer" screen (`AddPrinterActivity`) lists enabled services and shows **"Cannot add
+  printers"** as a service's subtitle when it declares no add-printers activity — and its tap handler does
+  nothing then. With one declared, the subtitle becomes "Select to add printer" and tapping starts the named
+  activity (an `ACTION_MAIN` intent with an explicit component); the spooler only starts activities that are
+  **exported**, so that activity must be exported. Platen declares `AddPrintersActivity`, a trampoline that
+  opens the app's own add-printer dialog.
 
 ## Distribution
 
