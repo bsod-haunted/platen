@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import androidx.core.content.ContextCompat
 import io.github.zsozso01.platen.backend.pdf.PdfRasterBackend
 import io.github.zsozso01.platen.backend.raster.PwgRasterBackend
+import io.github.zsozso01.platen.backend.raster.UrfBackend
 import io.github.zsozso01.platen.core.engine.PrintEngine
 import io.github.zsozso01.platen.core.engine.ManualDuplexOptions
 import io.github.zsozso01.platen.core.engine.PrintPlan
@@ -160,7 +161,7 @@ class JobManager(
         ContextCompat.startForegroundService(context, PrintJobService.intent(context))
 
         val engine = PrintEngine(
-            backends = mapOf(DocumentFormat.PWG_RASTER to PwgRasterBackend(), DocumentFormat.PDF to PdfRasterBackend()),
+            backends = mapOf(DocumentFormat.PWG_RASTER to PwgRasterBackend(), DocumentFormat.URF to UrfBackend(), DocumentFormat.PDF to PdfRasterBackend()),
             spoolDir = spool,
             rasterizer = { AndroidSideRasterizer(held) },
             dispatcher = Dispatchers.IO,

@@ -103,7 +103,9 @@ public object IppCapabilityMapper {
         val margins = margins(attrs)
         reported(CapabilityKey.MARGINS, margins != null)
 
-        val raster = if (formats.any { it.mime.equals(IppFormats.PWG_RASTER, ignoreCase = true) }) {
+        // The raster profile describes the raster capabilities of the printer, whichever raster format it
+        // takes: PWG Raster and Apple Raster share the `pwg-raster-document-*` attribute family.
+        val raster = if (formats.any { it.mime.equals(IppFormats.PWG_RASTER, ignoreCase = true) || it.mime.equals(IppFormats.URF, ignoreCase = true) }) {
             RasterProfile(
                 colorTypes = attrs.pwgRasterTypes,
                 resolutionsDpi = attrs.pwgRasterResolutions.mapNotNull(IppResolution::dpiOrNull).distinct().sorted(),

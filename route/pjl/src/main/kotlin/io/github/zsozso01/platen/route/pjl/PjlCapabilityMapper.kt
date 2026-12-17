@@ -37,6 +37,7 @@ internal object PjlCapabilityMapper {
             if (PrinterLanguage.PDF in languages) add(DocumentFormat.PDF)
             if (PrinterLanguage.POSTSCRIPT in languages) add(DocumentFormat.POSTSCRIPT)
             if (PrinterLanguage.PCL5 in languages || PrinterLanguage.PCLXL in languages) add(DocumentFormat.PCL)
+            if (PrinterLanguage.URF in languages) add(DocumentFormat.URF)
         }
         if (formats.isNotEmpty()) provenance[CapabilityKey.FORMATS] = if (fromConfig.isNotEmpty()) Provenance.REPORTED_PJL else Provenance.DEVICE_ID_HINT
 

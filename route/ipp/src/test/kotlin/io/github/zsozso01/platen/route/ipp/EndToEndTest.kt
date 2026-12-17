@@ -1,6 +1,7 @@
 package io.github.zsozso01.platen.route.ipp
 
 import io.github.zsozso01.platen.backend.raster.PwgRasterBackend
+import io.github.zsozso01.platen.backend.raster.UrfBackend
 import io.github.zsozso01.platen.core.engine.PrintEngine
 import io.github.zsozso01.platen.core.engine.PrintRequest
 import io.github.zsozso01.platen.core.model.ColorMode
@@ -15,6 +16,9 @@ import io.github.zsozso01.platen.protocol.ipp.IppEnum
 import io.github.zsozso01.platen.protocol.ipp.IppOperation
 import io.github.zsozso01.platen.protocol.ipp.IppResolution
 import io.github.zsozso01.platen.protocol.ipp.IppStatus
+import io.github.zsozso01.platen.protocol.raster.UrfColorSpace
+import io.github.zsozso01.platen.protocol.raster.UrfPageHeader
+import io.github.zsozso01.platen.protocol.raster.UrfReader
 import io.github.zsozso01.platen.protocol.raster.PwgRasterReader
 import io.github.zsozso01.platen.testing.fakeprinter.FakeIppPrinter
 import io.github.zsozso01.platen.testing.fakeprinter.FakePrinterProfile
@@ -57,7 +61,7 @@ class EndToEndTest {
         IppJobProtocol(endpoint(printer), pollIntervalMillis = 100, maxSilentMillis = maxSilent, sleeper = sleeper, clock = clock)
 
     private val engine = PrintEngine(
-        backends = mapOf(DocumentFormat.PWG_RASTER to PwgRasterBackend()),
+        backends = mapOf(DocumentFormat.PWG_RASTER to PwgRasterBackend(), DocumentFormat.URF to UrfBackend()),
         spoolDir = spool,
         rasterizer = { SolidBlockRasterizer() },
         dispatcher = kotlinx.coroutines.Dispatchers.IO,
@@ -69,6 +73,11 @@ class EndToEndTest {
 
     private fun pwgPages(job: ReceivedJob): List<io.github.zsozso01.platen.protocol.raster.PwgPageHeader> {
         val reader = PwgRasterReader(ByteArrayInputStream(job.document))
+        return generateSequence { reader.nextPage() }.toList()
+    }
+
+    private fun urfPages(job: ReceivedJob): List<UrfPageHeader> {
+        val reader = UrfReader(ByteArrayInputStream(job.document))
         return generateSequence { reader.nextPage() }.toList()
     }
 
@@ -134,6 +143,28 @@ class EndToEndTest {
         assertEquals(3, attr(job, "orientation-requested")!!.int())
         assertEquals("color", attr(job, "print-color-mode")!!.string())
         assertEquals(null, attr(job, "copies"), "one copy needs no attribute")
+        assertTrue(spool.listFiles().isNullOrEmpty())
+    }
+
+    @Test
+    fun `printing to a URF-only printer sends Apple Raster`() {
+        val printer = fake(FakePrinterProfile.urfOnly)
+        val events = run(PrintRequest(protocol(printer), SyntheticDocument.a4Pages(2, asPdf = false), PrintSettings(color = ColorMode.COLOR), jobName = "URF"))
+
+        assertEquals(JobEvent.Completed, events.last())
+        val job = printer.jobs.single()
+        assertEquals("image/urf", job.documentFormat)
+        val pages = urfPages(job)
+        assertEquals(2, pages.size)
+        pages.forEach {
+            assertEquals(2480, it.widthPixels, "A4 at 300 dpi")
+            assertEquals(3508, it.heightPixels)
+            assertEquals(24, it.bitsPerPixel)
+            assertEquals(UrfColorSpace.SRGB, it.colorSpace)
+        }
+        assertEquals("one-sided", attr(job, "sides")!!.string())
+        assertEquals("iso_a4_210x297mm", attr(job, "media")!!.string())
+        assertEquals(IppResolution(300, 300, IppResolution.Units.DOTS_PER_INCH), attr(job, "printer-resolution")!!.resolutions().single())
         assertTrue(spool.listFiles().isNullOrEmpty())
     }
 

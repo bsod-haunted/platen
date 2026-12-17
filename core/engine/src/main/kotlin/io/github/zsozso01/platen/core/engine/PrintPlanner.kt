@@ -203,10 +203,12 @@ public object PrintPlanner {
 
     /**
      * The raster format Platen can produce and the printer accepts, best first. PWG Raster is what a printer
-     * with an explicit raster profile wants; a printer that only takes PDF gets a PDF made of page images.
+     * with an explicit raster profile wants; Apple Raster is the fallback for printers that take it but not
+     * PWG; a printer that only takes PDF gets a PDF made of page images.
      */
     private fun rasterFormat(caps: PrinterCapabilities): DocumentFormat? = when {
         caps.supports(DocumentFormat.PWG_RASTER) -> DocumentFormat.PWG_RASTER
+        caps.supports(DocumentFormat.URF) -> DocumentFormat.URF
         caps.supports(DocumentFormat.PDF) -> DocumentFormat.PDF
         else -> null
     }

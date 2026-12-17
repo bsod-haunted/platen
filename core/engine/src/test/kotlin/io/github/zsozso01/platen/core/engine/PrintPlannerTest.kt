@@ -58,6 +58,23 @@ class PrintPlannerTest {
     }
 
     @Test
+    fun `a printer that only takes Apple Raster gets URF`() {
+        val caps = inkjetCaps.copy(formats = listOf(DocumentFormat.URF))
+        val plan = PrintPlanner.plan(SyntheticDocument.a4Pages(2), PrintSettings(), caps)
+        assertEquals(RouteKind.RASTER, plan.route)
+        assertEquals(DocumentFormat.URF, plan.format)
+        val raster = assertNotNull(plan.raster)
+        assertEquals("srgb_8", raster.pwgType)
+        assertEquals(300, raster.dpi)
+    }
+
+    @Test
+    fun `PWG raster is preferred over URF when a printer takes both`() {
+        val caps = inkjetCaps.copy(formats = listOf(DocumentFormat.PWG_RASTER, DocumentFormat.URF))
+        assertEquals(DocumentFormat.PWG_RASTER, PrintPlanner.plan(SyntheticDocument.a4Pages(1), PrintSettings(), caps).format)
+    }
+
+    @Test
     fun `monochrome request uses the grey pixel format`() {
         val plan = PrintPlanner.plan(SyntheticDocument.a4Pages(1), PrintSettings(color = ColorMode.MONOCHROME), inkjetCaps)
         assertEquals("sgray_8", plan.raster!!.pwgType)

@@ -17,3 +17,4 @@ decision, consequences. A superseded record stays in the folder with its status 
 | [0010](0010-pdf-from-page-images.md) | A PDF made of page images for printers without raster formats | accepted |
 | [0011](0011-encrypted-printer-credentials.md) | Printer credentials are stored encrypted with the Android Keystore | accepted |
 | [0012](0012-system-print-service.md) | System print jobs run through Platen's own pipeline | accepted |
+| [0013](0013-apple-raster-urf.md) | Apple Raster (URF) is written by our own encoder, validated against CUPS | accepted |
