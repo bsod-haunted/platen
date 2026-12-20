@@ -63,6 +63,26 @@ printers, and `route:usb` / `transport:usb` tests print through it. Run them wit
 :transport:usb:test :route:pjl:test`. Only the thin Android adapter (`platform:usb`) needs a real device with an
 OTG cable; see [the E42540 notes](printers/hp-laserjet-managed-mfp-e42540.md) for the first-test checklist.
 
+### Debug builds: USB wire log and job capture
+
+Two diagnostics exist in **debug builds only**; release builds contain neither (the release variants of
+`UsbDebug` and `JobCapture` do nothing).
+
+* **USB wire log.** Every open, claim, release, `SET_INTERFACE`, control and bulk transfer is logged to
+  logcat (tag `PlatenWire`) and to `Android/data/io.github.zsozso01.platen/files/capture/usb-wire.log`.
+  It holds transfer sizes, results and timings and the first 16 bytes of each job (the page-language
+  header), not the document. The file is capped at 1 MiB and rotated once to `usb-wire.log.1`.
+* **Job capture** is **off by default**. When it is on, each job document is copied to the same
+  `capture/` folder before it is sent, as `job-<time>.<format>`, so the exact bytes can be compared
+  with what another host sends. Only the last 3 captures are kept; while it is off, earlier captures are
+  deleted at the next job. These copies are the documents you printed: switch it off when you are done.
+
+```bash
+adb shell run-as io.github.zsozso01.platen touch files/capture-jobs   # switch job capture on
+adb pull /sdcard/Android/data/io.github.zsozso01.platen/files/capture/
+adb shell run-as io.github.zsozso01.platen rm files/capture-jobs      # switch it off again
+```
+
 ## Layout
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the module map and the dependency rules. In short:
