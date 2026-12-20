@@ -50,3 +50,18 @@ Samsung's SPL/QPDL, which needs a proprietary band compression (see the 2026-12-
   consult, so a future format surprise is a CUPS-version surprise. The byte-identical check against
   the installed CUPS is the regression test for that.
 * SPL/QPDL (the M2070-over-USB case) remains a separate, larger decision; URF does not address it.
+
+## Addendum 2026-12-19: URF is clipped to the printer's printable area
+
+Hardware testing on the user's Samsung M2070 (see `docs/printers/samsung-m2070-series.md`) showed
+that URF content outside the printer's declared printable area is clipped by the device itself: a
+full-bleed test page printed with its edge-flush border and corner squares removed, centre content
+intact. This matches CUPS's own URF handling — CUPS clips URF input to the PPD `*ImageableArea`
+(A4: ~4.4 mm margins) on the way to the driver. The consequence for Platen is benign but worth
+knowing: **URF content must respect the printer's unprintable margins, or it will be clipped** —
+the same rule that already applies to any raster path. Platen's planner applies
+`caps.unprintableMargins` on the URF path, so jobs sent through Platen already satisfy this; the
+clipping only bites hand-crafted full-bleed URF files. It also explains the few-millimetre margin
+difference observed between Platen's URF path and CUPS's PDF path: the two take their margins from
+different sources (PPD `*ImageableArea` vs the printer's reported unprintable margins), and they
+need not agree to the millimetre.
