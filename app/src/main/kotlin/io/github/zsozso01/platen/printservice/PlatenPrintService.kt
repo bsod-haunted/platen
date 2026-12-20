@@ -151,7 +151,7 @@ class PlatenPrintService : PrintService() {
 
     /** Main thread: Platen's job events drive the framework job's state, so the system print UI shows what happens. */
     private fun handleEvent(printJob: PrintJob, event: JobEvent) {
-        val terminal = event == JobEvent.Completed || event == JobEvent.Canceled ||
+        val terminal = event is JobEvent.Completed || event == JobEvent.Canceled ||
             event is JobEvent.Failed || event is JobEvent.Detached
         if (terminal) {
             runningJobId = null
@@ -167,7 +167,7 @@ class PlatenPrintService : PrintService() {
                 waitingForReload = true
                 printJob.block(getString(R.string.printservice_blocked_reload))
             }
-            JobEvent.Completed -> printJob.complete()
+            is JobEvent.Completed -> printJob.complete()
             JobEvent.Canceled -> printJob.cancel()
             is JobEvent.Failed -> printJob.fail(failureText(this, event.failure))
             is JobEvent.Detached -> printJob.fail(getString(R.string.printservice_job_detached))

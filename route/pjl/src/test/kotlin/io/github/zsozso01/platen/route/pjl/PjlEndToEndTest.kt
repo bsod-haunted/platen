@@ -18,6 +18,7 @@ import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /** The real planner and engine driving the PJL route against a fake PDF laser on a simulated USB interface. */
@@ -48,7 +49,7 @@ class PjlEndToEndTest {
         val settings = PrintSettings(copies = 3, sides = Sides.TWO_SIDED_LONG_EDGE)
         val events = run(PrintRequest(protocol, SyntheticDocument.a4Pages(2), settings))
 
-        assertEquals(JobEvent.Completed, events.last(), "events: $events")
+        assertIs<JobEvent.Completed>(events.last(), "events: $events")
         val job = printer.jobs.single()
         assertEquals("PDF", job.language)
         assertEquals("%PDF-1.7", String(job.data), "the PDF went through unchanged")
@@ -60,7 +61,7 @@ class PjlEndToEndTest {
     @Test
     fun `an image is rendered into a PDF and printed`() {
         val events = run(PrintRequest(protocol, SyntheticDocument.a4Pages(1, asPdf = false), PrintSettings(copies = 2, collate = false)))
-        assertEquals(JobEvent.Completed, events.last(), "events: $events")
+        assertIs<JobEvent.Completed>(events.last(), "events: $events")
         val job = printer.jobs.single()
         assertEquals("PDF", job.language)
         assertTrue(String(job.data, Charsets.ISO_8859_1).startsWith("%PDF-1.4"), "a PDF made of the page image")
@@ -70,7 +71,7 @@ class PjlEndToEndTest {
     @Test
     fun `collated copies are sent as repeated pages so they come out in order`() {
         val events = run(PrintRequest(protocol, SyntheticDocument.a4Pages(2, asPdf = false), PrintSettings(copies = 2)))
-        assertEquals(JobEvent.Completed, events.last(), "events: $events")
+        assertIs<JobEvent.Completed>(events.last(), "events: $events")
         val job = printer.jobs.single()
         assertTrue("/Count 4" in String(job.data, Charsets.ISO_8859_1))
         assertEquals(null, job.setting("QTY"))
@@ -80,7 +81,7 @@ class PjlEndToEndTest {
     fun `a PDF with settings the printer cannot do natively is rendered so they still work`() {
         val settings = PrintSettings(reverseOrder = true)
         val events = run(PrintRequest(protocol, SyntheticDocument.a4Pages(3), settings))
-        assertEquals(JobEvent.Completed, events.last(), "events: $events")
+        assertIs<JobEvent.Completed>(events.last(), "events: $events")
         assertEquals(3, events.filterIsInstance<JobEvent.Preparing>().size, "all three pages were rendered")
         val pdf = String(printer.jobs.single().data, Charsets.ISO_8859_1)
         assertTrue(pdf.startsWith("%PDF-1.4") && "/Count 3" in pdf)

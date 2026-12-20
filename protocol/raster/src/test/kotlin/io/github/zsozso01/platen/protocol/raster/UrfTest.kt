@@ -253,6 +253,32 @@ class UrfTest {
         assertEquals("labels", decoded.mediaType)
     }
 
+    /** A one-page file built by hand: sync word, page-count block, [header], then [bitmap] as given. */
+    private fun handMade(header: UrfPageHeader, bitmap: ByteArray): ByteArray =
+        bytes(0x55, 0x4E, 0x49, 0x52, 0x41, 0x53, 0x54, 0x00, 0x00, 0x00, 0x00, 0x01) + header.encode() + bitmap
+
+    @Test
+    fun `clear to end of line fills grey and RGB spaces with 0xFF`() {
+        // repeat 0, one pixel 0x10, then control 128: the other three pixels are white
+        val grey = read(handMade(header(w = 4, h = 1), bytes(0x00, 0x00, 0x10, 0x80))).single().second.single()
+        assertContentEquals(bytes(0x10, 0xFF, 0xFF, 0xFF), grey)
+
+        val rgb = read(handMade(header(w = 2, h = 1, bpp = 24, colorSpace = UrfColorSpace.SRGB), bytes(0x00, 0x00, 0x01, 0x02, 0x03, 0x80)))
+            .single().second.single()
+        assertContentEquals(bytes(0x01, 0x02, 0x03, 0xFF, 0xFF, 0xFF), rgb)
+    }
+
+    @Test
+    fun `clear to end of line fills CMYK and Lab with 0x00`() {
+        val cmyk = read(handMade(header(w = 2, h = 1, bpp = 32, colorSpace = UrfColorSpace.CMYK), bytes(0x00, 0x00, 0x11, 0x22, 0x33, 0x44, 0x80)))
+            .single().second.single()
+        assertContentEquals(bytes(0x11, 0x22, 0x33, 0x44, 0x00, 0x00, 0x00, 0x00), cmyk)
+
+        val lab = read(handMade(header(w = 3, h = 1, bpp = 24, colorSpace = UrfColorSpace.CIELAB), bytes(0x00, 0x80)))
+            .single().second.single()
+        assertContentEquals(ByteArray(9), lab)
+    }
+
     @Test
     fun `an unknown colour space index is rejected`() {
         val original = header(w = 4, h = 1).copy(colorSpace = UrfColorSpace.STANDARD_GRAY)

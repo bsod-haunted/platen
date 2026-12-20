@@ -1,11 +1,13 @@
 package io.github.zsozso01.platen.route.pjl
 
+import io.github.zsozso01.platen.core.engine.PrintPlanner
 import io.github.zsozso01.platen.core.engine.PrinterJobSettings
 import io.github.zsozso01.platen.core.model.CapabilityKey
 import io.github.zsozso01.platen.core.model.ColorMode
 import io.github.zsozso01.platen.core.model.DocumentFormat
 import io.github.zsozso01.platen.core.model.MediaSize
 import io.github.zsozso01.platen.core.model.MediaSource
+import io.github.zsozso01.platen.core.model.PrintSettings
 import io.github.zsozso01.platen.core.model.PrinterIssue
 import io.github.zsozso01.platen.core.model.PrinterState
 import io.github.zsozso01.platen.core.model.Provenance
@@ -16,6 +18,7 @@ import io.github.zsozso01.platen.protocol.pjl.PjlJobSettings
 import io.github.zsozso01.platen.protocol.pjl.PjlStatus
 import io.github.zsozso01.platen.protocol.pjl.PjlVariable
 import io.github.zsozso01.platen.protocol.pjl.PjlVariableParser
+import io.github.zsozso01.platen.testing.support.SyntheticDocument
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -85,11 +88,28 @@ class PjlMappingTest {
     }
 
     @Test
-    fun `a device id listing only languages Platen cannot produce still assumes Apple Raster`() {
+    fun `a device id listing only languages Platen cannot produce yields no formats`() {
+        // The printer named its languages; Apple Raster is not among them, so nothing is assumed and
+        // planning fails with its clear "accepts none of the formats" message.
         val id = Ieee1284DeviceId.parse("MFG:Samsung;CMD:SPL,FWV,PIC;MDL:SPL-only;CLS:PRINTER;")
         val caps = PjlCapabilityMapper.map(id, emptyList(), emptyList())
-        assertEquals(listOf(DocumentFormat.URF), caps.formats)
-        assertEquals(Provenance.ASSUMED, caps.provenanceOf(CapabilityKey.FORMATS))
+        assertTrue(caps.formats.isEmpty())
+        assertNull(caps.raster)
+    }
+
+    @Test
+    fun `a device id without a command set, or naming only PJL, still assumes Apple Raster`() {
+        for (text in listOf("MFG:Acme;MDL:Silent 1;CLS:PRINTER;", "MFG:Acme;MDL:Silent 2;CMD:PJL;CLS:PRINTER;")) {
+            val caps = PjlCapabilityMapper.map(Ieee1284DeviceId.parse(text), emptyList(), emptyList())
+            assertEquals(listOf(DocumentFormat.URF), caps.formats, text)
+            assertEquals(Provenance.ASSUMED, caps.provenanceOf(CapabilityKey.FORMATS), text)
+        }
+    }
+
+    @Test
+    fun `PJL naming only languages Platen cannot produce yields no formats`() {
+        val caps = PjlCapabilityMapper.map(null, vars("LANGUAGES [1 ENUMERATED]", "ESCPAGE"), emptyList())
+        assertTrue(caps.formats.isEmpty())
     }
 
     @Test
@@ -98,6 +118,62 @@ class PjlMappingTest {
         val caps = PjlCapabilityMapper.map(id, emptyList(), emptyList())
         assertEquals(listOf(DocumentFormat.URF), caps.formats)
         assertEquals(Provenance.DEVICE_ID_HINT, caps.provenanceOf(CapabilityKey.FORMATS))
+    }
+
+    // --- Apple Raster parameters -------------------------------------------------------------------
+
+    @Test
+    fun `URF with nothing said about colour or resolution assumes 8-bit grey at 600 dpi`() {
+        for (id in listOf(null, Ieee1284DeviceId.parse("MFG:Samsung;CMD:SPL,URF;MDL:M2070 Series;CLS:PRINTER;"))) {
+            val caps = PjlCapabilityMapper.map(id, emptyList(), emptyList())
+            assertEquals(listOf("sgray_8"), caps.raster?.colorTypes, "$id")
+            assertEquals(listOf(600), caps.raster?.resolutionsDpi, "$id")
+            assertEquals(setOf(ColorMode.MONOCHROME), caps.colorModes, "$id")
+            assertEquals(Provenance.ASSUMED, caps.provenanceOf(CapabilityKey.COLOR), "$id")
+            assertEquals(Provenance.ASSUMED, caps.provenanceOf(CapabilityKey.RESOLUTION), "$id")
+            assertEquals(Provenance.ASSUMED, caps.provenanceOf(CapabilityKey.RASTER), "$id")
+        }
+    }
+
+    @Test
+    fun `the planner sends such a printer 8-bit grey Apple Raster at 600 dpi`() {
+        val caps = PjlCapabilityMapper.map(null, emptyList(), emptyList())
+        val plan = PrintPlanner.plan(SyntheticDocument.a4Pages(2), PrintSettings(), caps)
+        assertEquals(DocumentFormat.URF, plan.format)
+        assertEquals("sgray_8", plan.raster?.pwgType)
+        assertEquals(600, plan.raster?.dpi)
+    }
+
+    @Test
+    fun `URF tokens in the device id give the colour types and resolutions`() {
+        val id = Ieee1284DeviceId.parse("MFG:Acme;MDL:Colour 9;CMD:URF,PJL;URF:W8,SRGB24,RS300-600,V1.4;CLS:PRINTER;")
+        val caps = PjlCapabilityMapper.map(id, emptyList(), emptyList())
+        assertEquals(listOf("sgray_8", "srgb_8"), caps.raster?.colorTypes)
+        assertEquals(listOf(300, 600), caps.raster?.resolutionsDpi)
+        assertTrue(ColorMode.COLOR in caps.colorModes)
+        assertEquals(Provenance.DEVICE_ID_HINT, caps.provenanceOf(CapabilityKey.COLOR))
+        assertEquals(Provenance.DEVICE_ID_HINT, caps.provenanceOf(CapabilityKey.RASTER))
+    }
+
+    @Test
+    fun `a PJL colour render mode keeps sRGB available for URF`() {
+        val caps = PjlCapabilityMapper.map(
+            Ieee1284DeviceId.parse("MFG:Acme;MDL:Colour 10;CMD:URF,PJL;CLS:PRINTER;"),
+            emptyList(),
+            vars("RENDERMODE=COLOR [2 ENUMERATED]", "COLOR", "GRAYSCALE", "RESOLUTION=600 [2 ENUMERATED]", "600", "1200"),
+        )
+        assertEquals(listOf("sgray_8", "srgb_8"), caps.raster?.colorTypes)
+        assertEquals(listOf(600, 1200), caps.raster?.resolutionsDpi)
+        assertEquals(Provenance.REPORTED_PJL, caps.provenanceOf(CapabilityKey.COLOR))
+        assertEquals(Provenance.REPORTED_PJL, caps.provenanceOf(CapabilityKey.RESOLUTION))
+    }
+
+    @Test
+    fun `a printer that also takes PDF is not assumed to be black and white`() {
+        val id = Ieee1284DeviceId.parse("MFG:Acme;MDL:Both;CMD:PDF,URF;CLS:PRINTER;")
+        val caps = PjlCapabilityMapper.map(id, emptyList(), emptyList())
+        assertNull(caps.raster)
+        assertEquals(setOf(ColorMode.AUTO), caps.colorModes)
     }
 
     @Test

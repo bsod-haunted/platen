@@ -62,7 +62,7 @@ fun JobCard(job: JobUiState, onCancel: () -> Unit, onReloaded: () -> Unit, onDon
     val finished = job.finished
     val latest = job.latest
     val phase = when {
-        finished == JobEvent.Completed -> JobPhase.DONE
+        finished is JobEvent.Completed -> JobPhase.DONE
         finished != null && finished != JobEvent.Canceled -> JobPhase.FAILED
         job.waitingForReload || latest is JobEvent.Attention -> JobPhase.WAITING
         latest is JobEvent.Printing || latest is JobEvent.Accepted -> JobPhase.PRINTING
@@ -82,7 +82,7 @@ fun JobCard(job: JobUiState, onCancel: () -> Unit, onReloaded: () -> Unit, onDon
                     Text(
                         when {
                             job.waitingForReload -> stringResource(R.string.job_reload_title)
-                            finished == JobEvent.Completed -> stringResource(R.string.job_done_title)
+                            finished is JobEvent.Completed -> stringResource(R.string.job_done_title)
                             finished == JobEvent.Canceled -> stringResource(R.string.job_canceled)
                             finished is JobEvent.Failed -> stringResource(R.string.job_failed_title)
                             finished is JobEvent.Detached -> stringResource(R.string.job_detached_title)
@@ -116,7 +116,7 @@ fun JobCard(job: JobUiState, onCancel: () -> Unit, onReloaded: () -> Unit, onDon
                     val detail = when (finished) {
                         is JobEvent.Detached -> stringResource(R.string.job_detached) + "\n\n" + finished.reason
                         is JobEvent.Failed -> failureText(finished.failure)
-                        JobEvent.Completed -> stringResource(R.string.job_done_body)
+                        is JobEvent.Completed -> stringResource(if (finished.confirmedByPrinter) R.string.job_done_body else R.string.job_sent_body)
                         else -> null
                     }
                     if (detail != null) Text(detail, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
@@ -202,8 +202,8 @@ fun printPosition(job: JobUiState, phase: JobPhase): PrintPosition? {
         }
     }
     val n = job.faces.size
-    if (n == 0 || phase == JobPhase.WAITING || phase == JobPhase.FAILED || job.finished != null && job.finished != JobEvent.Completed) return null
-    if (job.finished == JobEvent.Completed) return PrintPosition(n - 1, 1f, PrintStage.PRINTING)
+    if (n == 0 || phase == JobPhase.WAITING || phase == JobPhase.FAILED || job.finished != null && job.finished !is JobEvent.Completed) return null
+    if (job.finished is JobEvent.Completed) return PrintPosition(n - 1, 1f, PrintStage.PRINTING)
     val start = job.printStartMs ?: return PrintPosition(0, 0f, PrintStage.PREPARING)
     val sheetMs = job.sheetMs.coerceAtLeast(1_000L).toFloat()
     val estimated = job.sheetsDone?.let { done -> done + ((now - (job.sheetDoneAtMs ?: start)) / sheetMs).coerceIn(0f, 0.95f) }

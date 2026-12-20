@@ -103,9 +103,20 @@ public class HostUsbPrinterAccess(
         return null
     }
 
+    override fun softResetLegacy(plan: UsbPrinterPlan.Legacy): Boolean = !detached && sendSoftReset(plan.iface)
+
     override fun close() {
         detached = true
         runCatching(usb::close)
+    }
+
+    /** The printer class `SOFT_RESET` for [iface], in each request type printers are known to want. */
+    private fun sendSoftReset(iface: UsbInterfaceInfo): Boolean {
+        for (type in SOFT_RESET_TYPES) {
+            val r = runCatching { usb.controlTransfer(type, REQUEST_SOFT_RESET, 0, iface.interfaceNumber, null, 0, 0, CONTROL_TIMEOUT) }.getOrDefault(-1)
+            if (r >= 0) return true
+        }
+        return false
     }
 
     // --- claiming ---------------------------------------------------------------------------------
@@ -185,13 +196,7 @@ public class HostUsbPrinterAccess(
         override fun close() = release()
 
         /** The printer class `SOFT_RESET`: tells the printer to drop what it is doing and flush its buffers. */
-        fun softReset(): Boolean {
-            for (type in SOFT_RESET_TYPES) {
-                val r = runCatching { usb.controlTransfer(type, REQUEST_SOFT_RESET, 0, claim.iface.interfaceNumber, null, 0, 0, CONTROL_TIMEOUT) }.getOrDefault(-1)
-                if (r >= 0) return true
-            }
-            return false
-        }
+        fun softReset(): Boolean = sendSoftReset(claim.iface)
 
         /** Reads and discards until the printer has nothing more to say. */
         fun drain() {

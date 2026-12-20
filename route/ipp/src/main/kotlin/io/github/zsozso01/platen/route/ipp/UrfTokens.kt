@@ -9,11 +9,12 @@ import io.github.zsozso01.platen.core.model.Quality
  * `PQ3-4-5`, `W8`, ...). Apple publishes no specification; the grammar below is taken from how
  * CUPS itself decodes the attribute — `cups/testclient.c` reads `RS` as the raster resolution and
  * maps `W8`/`SRGB24` to the `sgray_8`/`srgb_8` colour types, and the CUPS PPD generator parses
- * `RS<low>[-<high>]` for the resolution range — plus the token sets observed from real printers.
+ * `RS<low>[-<high>]` for the resolution range — plus the token sets observed from real printers, some of
+ * which list three or more resolutions (`RS300-600-1200`).
  *
  * | Token prefix | Meaning | Decoded as |
  * |---|---|---|
- * | `RS<low>[-<high>]` | URF raster resolution(s), dpi | [low] or [low, high] |
+ * | `RS<a>[-<b>...]` | URF raster resolution(s), dpi | every listed value |
  * | `PQ<levels>` | print-quality levels, the IPP `print-quality` enum values (3/4/5) | qualities |
  * | `W8`, `W8-16`, `DEVW8` | 8-bit grey pixel format | `sgray_8` colour type |
  * | `SRGB24`, `ADOBERGB24`, `DEVRGB24` | 24-bit RGB pixel format | `srgb_8` colour type |
@@ -43,13 +44,7 @@ internal object UrfTokens {
         for (raw in tokens) {
             val token = raw.trim().uppercase()
             when {
-                token.startsWith("RS") -> {
-                    val (low, high) = parseResolution(token)
-                    if (low > 0) {
-                        resolutions += low
-                        if (high > low) resolutions += high
-                    }
-                }
+                token.startsWith("RS") -> resolutions += parseResolutions(token)
                 token.startsWith("PQ") -> token.removePrefix("PQ").split('-').mapNotNull { it.trim().toIntOrNull() }.forEach { level ->
                     when (level) {
                         3 -> qualities += Quality.DRAFT
@@ -69,12 +64,13 @@ internal object UrfTokens {
         return Decoded(resolutions.toList(), qualities, colorTypes.toList().sorted(), maxCopies)
     }
 
-    /** `RS300` is [300, 300]; `RS300-600` is [300, 600]; malformed bodies yield [0, 0] and are dropped by the caller's range check. */
-    private fun parseResolution(token: String): Pair<Int, Int> {
-        val body = token.removePrefix("RS")
-        val dash = body.lastIndexOf('-')
-        val low = (if (dash >= 0) body.substring(0, dash) else body).trim().toIntOrNull() ?: 0
-        val high = if (dash >= 0) body.substring(dash + 1).trim().toIntOrNull() ?: low else low
-        return if (low > 0) low to maxOf(low, high) else 0 to 0
-    }
+    /**
+     * Every resolution an `RS` token lists: `RS300` is [300], `RS300-600` is [300, 600], `RS300-600-1200` is
+     * [300, 600, 1200]. Values that are not plausible resolutions are dropped, the others kept.
+     */
+    private fun parseResolutions(token: String): List<Int> =
+        token.removePrefix("RS").split('-').mapNotNull { part -> part.trim().toIntOrNull()?.takeIf { it in 1..MAX_DPI } }
+
+    /** Far above any printer: a larger number is a malformed token, not a resolution. */
+    private const val MAX_DPI = 9600
 }

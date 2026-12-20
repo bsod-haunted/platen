@@ -82,7 +82,7 @@ class EndToEndOnDeviceTest {
     fun aTwoPagePdfPrintsToTheRasterOnlyInkjetAndTheOutputIsWhatWeExpect() {
         val pdf = TestDocuments.pdf("e2e.pdf", listOf(TestDocuments.A4, TestDocuments.A4_LANDSCAPE), listOf(Color.RED, Color.BLUE))
         val events = print(pdf, PrintSettings(color = ColorMode.COLOR), "Two pages")
-        assertEquals(JobEvent.Completed, events.last())
+        assertEquals(JobEvent.Completed.CONFIRMED, events.last())
 
         val job = printer.jobs.single()
         assertEquals("image/pwg-raster", job.documentFormat)
@@ -106,7 +106,7 @@ class EndToEndOnDeviceTest {
     fun manualDuplexOnTheInkjetSendsFrontsThenBacksWithRealRendering() {
         val pdf = TestDocuments.pdf("duplex.pdf", List(4) { TestDocuments.A4 }, listOf(Color.RED, Color.BLUE, Color.rgb(0, 160, 0), Color.MAGENTA))
         val events = print(pdf, PrintSettings(sides = Sides.TWO_SIDED_LONG_EDGE, color = ColorMode.COLOR), "Duplex")
-        assertEquals(JobEvent.Completed, events.last())
+        assertEquals(JobEvent.Completed.CONFIRMED, events.last())
         assertEquals(1, events.count { it == JobEvent.NeedsReload })
         assertEquals(2, printer.jobs.size)
         val fronts = savePngs(0, "duplex-fronts")

@@ -24,6 +24,11 @@ internal class UrfUsbSender(
     private val ioFailure: (IOException) -> PrintFailure,
     private val writeChunkBytes: Int,
     private val trace: (String) -> Unit,
+    /**
+     * Sends the printer class `SOFT_RESET`, so the printer drops a half-received raster. Best effort;
+     * returns false if it could not be sent.
+     */
+    private val softReset: () -> Boolean = { false },
 ) {
     /** `ESC %-12345X` — PJL's Universal Exit Language, reused as the job-end marker. */
     private val uel = Pjl.UEL.toByteArray(Charsets.ISO_8859_1)
@@ -60,7 +65,7 @@ internal class UrfUsbSender(
 
             trace("done: the URF document and its UEL end marker went to the port")
             listener(JobEvent.Accepted(null))
-            listener(JobEvent.Completed)
+            listener(JobEvent.Completed.SENT)
         } catch (e: CancellationException) {
             cancelled(listener)
         } catch (e: IOException) {
@@ -68,9 +73,19 @@ internal class UrfUsbSender(
         }
     }
 
-    /** The data stopped half way: close the job on the printer with a fresh connection, like a cancelled PJL job. */
+    /**
+     * The data stopped half way. A raster page has no end marker a printer could find in the middle of it,
+     * so a UEL alone would be read as more pixels: on a fresh connection the printer is first told to drop
+     * what it has (`SOFT_RESET`), then the UEL closes the job, as for a cancelled PJL job.
+     */
     private fun cancelled(listener: (JobEvent) -> Unit) {
-        runCatching { open().use { it.write(uel, 0, uel.size) } }
+        runCatching {
+            open().use { ch ->
+                val reset = runCatching(softReset).getOrDefault(false)
+                trace(if (reset) "cancel: the printer was told to drop the partial job (SOFT_RESET)" else "cancel: SOFT_RESET could not be sent")
+                ch.write(uel, 0, uel.size)
+            }
+        }
         trace("cancel: the job was closed with a UEL on a fresh connection")
         listener(JobEvent.Canceled)
     }

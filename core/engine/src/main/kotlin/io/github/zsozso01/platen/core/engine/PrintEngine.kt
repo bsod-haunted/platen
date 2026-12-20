@@ -131,9 +131,9 @@ public class PrintEngine(
                         token,
                     ) { event ->
                         when {
-                            event == JobEvent.Completed && !isLast -> Unit // more passes to go
+                            event is JobEvent.Completed && !isLast -> Unit // more passes to go
                             else -> {
-                                if (event.isTerminal && event != JobEvent.Completed) failed = true
+                                if (event.isTerminal && event !is JobEvent.Completed) failed = true
                                 emit(event)
                             }
                         }
@@ -177,5 +177,5 @@ public class PrintEngine(
     }
 
     private val JobEvent.isTerminal: Boolean
-        get() = this == JobEvent.Completed || this == JobEvent.Canceled || this is JobEvent.Failed || this is JobEvent.Detached
+        get() = this is JobEvent.Completed || this == JobEvent.Canceled || this is JobEvent.Failed || this is JobEvent.Detached
 }

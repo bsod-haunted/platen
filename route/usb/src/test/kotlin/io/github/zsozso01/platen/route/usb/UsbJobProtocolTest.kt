@@ -118,7 +118,7 @@ class UsbJobProtocolTest {
         assertTrue(access.ippDevices.single().pipes.all { it.closed }, "the interfaces were released")
 
         val events = run(protocol)
-        assertEquals(JobEvent.Completed, events.last())
+        assertIs<JobEvent.Completed>(events.last())
         assertEquals("%PDF-1.7 hello", String(ipp.jobs.single().document))
         assertTrue(pjl.jobs.isEmpty())
         assertTrue(access.ippDevices.all { d -> d.pipes.all { it.closed } })
@@ -134,7 +134,7 @@ class UsbJobProtocolTest {
         assertEquals(1, access.ippClaims.get())
         assertTrue(traces.any { "IPP over USB" in it && "failed" in it }, "the fallback is recorded for diagnostics: $traces")
 
-        assertEquals(JobEvent.Completed, run(protocol).last())
+        assertIs<JobEvent.Completed>(run(protocol).last())
         assertEquals(1, pjl.jobs.size)
         assertTrue(ipp.jobs.isEmpty())
     }
@@ -207,7 +207,7 @@ class UsbJobProtocolTest {
     @Test
     fun `a job needs no earlier probe`() {
         val events = run(protocol(access()))
-        assertEquals(JobEvent.Completed, events.last())
+        assertIs<JobEvent.Completed>(events.last())
         assertEquals(1, ipp.jobs.size)
     }
 
@@ -262,11 +262,59 @@ class UsbJobProtocolTest {
         assertEquals("pjl", protocol.routeName)
 
         val events = run(protocol, urfSubmission())
-        assertEquals(JobEvent.Completed, events.last(), "events: $events")
+        assertIs<JobEvent.Completed>(events.last(), "events: $events")
         assertTrue(events.any { it is JobEvent.Sending && it.totalBytes == urfPayload.size.toLong() }, "progress was reported: $events")
         assertContentEquals(urfPayload + uel, captured.last(), "the document, then the end marker, nothing else")
         assertTrue(pjl.allPjlLines.isEmpty(), "no PJL was sent: ${pjl.allPjlLines}")
         assertTrue(pjl.jobs.isEmpty())
+    }
+
+    @Test
+    fun `an unprobed URF job on the classic interface sends no PJL before the raster`() {
+        val captured = mutableListOf<ByteArray>()
+        val protocol = protocol(capturingAccess(SimulatedUsbPrinterAccess.hpLaserDescriptors(ippUsb = false), captured))
+
+        val events = run(protocol, urfSubmission())
+        assertEquals(JobEvent.Completed.SENT, events.last(), "events: $events")
+        assertEquals("pjl", protocol.routeName)
+        assertEquals(1, captured.size, "one claim of the classic interface, for the job itself: ${captured.size}")
+        val bytes = captured.single()
+        assertContentEquals(byteArrayOf(0x55, 0x4E, 0x49, 0x52), bytes.copyOfRange(0, 4), "the first bytes on the wire are the UNIR sync word")
+        assertContentEquals(urfPayload + uel, bytes, "no UEL or @PJL before the document")
+        assertTrue(pjl.allPjlLines.isEmpty(), "no PJL was sent: ${pjl.allPjlLines}")
+    }
+
+    @Test
+    fun `an unprobed URF job still prefers IPP over USB when the printer offers it`() {
+        val urfIpp = FakeIppPrinter(FakePrinterProfile.urfOnly).also { it.behavior.requiredHost = "localhost" }
+        try {
+            val access = access(SimulatedUsbPrinterAccess.hpLaserDescriptors(), ippPrinter = urfIpp)
+            val protocol = protocol(access)
+            assertIs<JobEvent.Completed>(run(protocol, urfSubmission()).last())
+            assertEquals("ipp-usb", protocol.routeName)
+            assertEquals(0, access.legacyClaims.get(), "the classic interface was not touched")
+            assertContentEquals(urfPayload, urfIpp.jobs.single().document)
+        } finally {
+            urfIpp.close()
+        }
+    }
+
+    @Test
+    fun `an unprobed URF job falls back to the classic interface without PJL when IPP over USB fails`() {
+        val captured = mutableListOf<ByteArray>()
+        val real = access().also { it.ippClaimFails = true }
+        val capturing = object : UsbPrinterAccess by real {
+            override fun openLegacy(plan: UsbPrinterPlan.Legacy): ByteChannel = object : ByteChannel {
+                private val out = ByteArrayOutputStream()
+                override fun write(data: ByteArray, offset: Int, length: Int) { out.write(data, offset, length) }
+                override fun read(buffer: ByteArray, offset: Int, length: Int, timeoutMillis: Int): Int = -1
+                override fun close() { captured += out.toByteArray() }
+            }
+        }
+        val protocol = protocol(capturing)
+        assertEquals(JobEvent.Completed.SENT, run(protocol, urfSubmission()).last())
+        assertEquals("pjl", protocol.routeName)
+        assertContentEquals(urfPayload + uel, captured.single())
     }
 
     @Test
@@ -319,7 +367,7 @@ class UsbJobProtocolTest {
             val protocol = protocol(access(SimulatedUsbPrinterAccess.hpLaserDescriptors(), ippPrinter = urfIpp))
             protocol.probe()
             assertEquals("ipp-usb", protocol.routeName)
-            assertEquals(JobEvent.Completed, run(protocol, urfSubmission()).last())
+            assertIs<JobEvent.Completed>(run(protocol, urfSubmission()).last())
             assertEquals("image/urf", urfIpp.jobs.single().documentFormat)
             assertContentEquals(urfPayload, urfIpp.jobs.single().document)
             assertEquals(0, pjl.jobs.size, "the classic interface was not touched")

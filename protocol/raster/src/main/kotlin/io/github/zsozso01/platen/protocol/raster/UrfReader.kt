@@ -82,9 +82,8 @@ public class UrfReader(private val input: InputStream) {
                 }
                 pos += bytes
             } else if (control == 128) {
-                // "Clear to end of line": white in the light colour spaces Platen writes. CUPS fills dark
-                // spaces with 0x00; Platen never produces them, so 0xFF it is.
-                java.util.Arrays.fill(line, pos, total, 0xFF.toByte())
+                // "Clear to end of line": fill with the colour space's white, as the CUPS reader does.
+                java.util.Arrays.fill(line, pos, total, whiteByte(h.colorSpace))
                 pos = total
             } else {
                 val count = 257 - control
@@ -96,6 +95,15 @@ public class UrfReader(private val input: InputStream) {
             }
         }
         return line
+    }
+
+    /**
+     * The byte value of white in [space]: 0xFF in the light-based grey and RGB spaces, 0x00 in the ink and
+     * other spaces (CMYK, CIE Lab), where 0 means no ink.
+     */
+    private fun whiteByte(space: UrfColorSpace): Byte = when (space) {
+        UrfColorSpace.STANDARD_GRAY, UrfColorSpace.GRAY, UrfColorSpace.SRGB, UrfColorSpace.RGB, UrfColorSpace.ADOBE_RGB -> 0xFF.toByte()
+        UrfColorSpace.CMYK, UrfColorSpace.CIELAB -> 0x00
     }
 
     private fun readByte(): Int {

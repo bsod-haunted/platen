@@ -13,6 +13,7 @@ import io.github.zsozso01.platen.core.model.PagesPerSheet
 import io.github.zsozso01.platen.core.model.PrintSettings
 import io.github.zsozso01.platen.core.model.PrinterCapabilities
 import io.github.zsozso01.platen.core.model.Quality
+import io.github.zsozso01.platen.core.model.RasterProfile
 import io.github.zsozso01.platen.core.model.Scaling
 import io.github.zsozso01.platen.core.model.Sides
 import io.github.zsozso01.platen.testing.support.SyntheticDocument
@@ -66,6 +67,25 @@ class PrintPlannerTest {
         val raster = assertNotNull(plan.raster)
         assertEquals("srgb_8", raster.pwgType)
         assertEquals(300, raster.dpi)
+    }
+
+    @Test
+    fun `a black-and-white URF printer gets 8-bit grey at its resolution, even for a colour request`() {
+        // What the PJL route reports for a URF printer that says nothing about colour or resolution.
+        val caps = PrinterCapabilities(
+            formats = listOf(DocumentFormat.URF),
+            colorModes = setOf(ColorMode.MONOCHROME),
+            raster = RasterProfile(colorTypes = listOf("sgray_8"), resolutionsDpi = listOf(600)),
+        )
+        for (settings in listOf(PrintSettings(), PrintSettings(color = ColorMode.COLOR), PrintSettings(quality = Quality.DRAFT))) {
+            val plan = PrintPlanner.plan(SyntheticDocument.a4Pages(1), settings, caps)
+            assertEquals(DocumentFormat.URF, plan.format)
+            val raster = assertNotNull(plan.raster)
+            assertEquals("sgray_8", raster.pwgType, "$settings")
+            assertEquals(RasterPixelFormat.GRAY8, raster.pixelFormat, "$settings")
+            assertEquals(600, raster.dpi, "$settings")
+            assertEquals(ColorMode.MONOCHROME, plan.printer.colorMode, "$settings")
+        }
     }
 
     @Test

@@ -96,7 +96,21 @@ public sealed interface JobEvent {
      */
     public data object NeedsReload : JobEvent
 
-    public data object Completed : JobEvent
+    /**
+     * The job is done as far as Platen can tell. [confirmedByPrinter] says how far that is: true when the
+     * printer itself reported the job finished (IPP job state, PJL job or status reports); false when all
+     * that is known is that the printer accepted every byte (raw and Apple Raster jobs on a classic
+     * interface, PJL printers that report nothing).
+     */
+    public data class Completed(val confirmedByPrinter: Boolean) : JobEvent {
+        public companion object {
+            /** The printer reported the job finished. */
+            public val CONFIRMED: Completed = Completed(confirmedByPrinter = true)
+
+            /** Every byte was sent and accepted; the printer did not say more. */
+            public val SENT: Completed = Completed(confirmedByPrinter = false)
+        }
+    }
 
     public data object Canceled : JobEvent
 

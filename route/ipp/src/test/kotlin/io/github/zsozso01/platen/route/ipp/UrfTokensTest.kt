@@ -36,6 +36,19 @@ class UrfTokensTest {
     }
 
     @Test
+    fun `RS lists of three or more resolutions keep every value`() {
+        assertEquals(listOf(300, 600, 1200), UrfTokens.decode(listOf("RS300-600-1200")).resolutionsDpi)
+        assertEquals(listOf(150, 300, 600, 1200), UrfTokens.decode(listOf("RS1200-150-600-300")).resolutionsDpi)
+    }
+
+    @Test
+    fun `invalid values inside an RS list are dropped, the valid ones kept`() {
+        assertEquals(listOf(300, 1200), UrfTokens.decode(listOf("RS300-abc-1200")).resolutionsDpi)
+        assertEquals(listOf(600), UrfTokens.decode(listOf("RS-600-")).resolutionsDpi)
+        assertEquals(listOf(300), UrfTokens.decode(listOf("RS0-300-99999")).resolutionsDpi)
+    }
+
+    @Test
     fun `the largest CP token wins`() {
         assertEquals(255, UrfTokens.decode(listOf("CP1", "CP255")).maxCopies)
         assertEquals(1, UrfTokens.decode(listOf("CP1")).maxCopies)

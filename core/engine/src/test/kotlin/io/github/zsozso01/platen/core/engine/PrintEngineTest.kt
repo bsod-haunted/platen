@@ -35,7 +35,7 @@ private class FakeProtocol(
     private val caps: PrinterCapabilities,
     private val script: (JobSubmission, CancelToken, (JobEvent) -> Unit) -> Unit = { _, _, l ->
         l(JobEvent.Accepted("1"))
-        l(JobEvent.Completed)
+        l(JobEvent.Completed.CONFIRMED)
     },
     private val probeFailure: IOException? = null,
 ) : JobProtocol {
@@ -88,7 +88,7 @@ class PrintEngineTest {
     fun `a simple raster job flows from preparing to completed and cleans up its spool file`() {
         val protocol = FakeProtocol(inkjetCaps)
         val list = events(engine(), PrintRequest(protocol, SyntheticDocument.a4Pages(2, asPdf = false), PrintSettings()))
-        assertEquals(listOf(JobEvent.Preparing(1, 2), JobEvent.Preparing(2, 2), JobEvent.Accepted("1"), JobEvent.Completed), list)
+        assertEquals(listOf(JobEvent.Preparing(1, 2), JobEvent.Preparing(2, 2), JobEvent.Accepted("1"), JobEvent.Completed.CONFIRMED), list)
         assertEquals(1, protocol.submissions.size)
         assertEquals(DocumentFormat.PWG_RASTER, protocol.submissions.single().format)
         assertEquals(4, protocol.payloadSizes.single())
@@ -109,7 +109,7 @@ class PrintEngineTest {
     fun `a pdf is passed through unchanged without rendering`() {
         val protocol = FakeProtocol(laserCaps)
         val list = events(engine(), PrintRequest(protocol, SyntheticDocument.a4Pages(3), PrintSettings()))
-        assertEquals(listOf(JobEvent.Accepted("1"), JobEvent.Completed), list)
+        assertEquals(listOf(JobEvent.Accepted("1"), JobEvent.Completed.CONFIRMED), list)
         assertEquals(DocumentFormat.PDF, protocol.submissions.single().format)
         assertEquals(8, protocol.payloadSizes.single(), "the original %PDF-1.7 bytes")
     }
@@ -145,10 +145,10 @@ class PrintEngineTest {
     fun `a printer failure ends the job and is the only terminal event`() {
         val protocol = FakeProtocol(inkjetCaps, script = { _, _, l ->
             l(JobEvent.Failed(PrintFailure.Rejected("nope")))
-            l(JobEvent.Completed) // a misbehaving protocol must not produce a second terminal event
+            l(JobEvent.Completed.CONFIRMED) // a misbehaving protocol must not produce a second terminal event
         })
         val list = events(engine(), PrintRequest(protocol, SyntheticDocument.a4Pages(1, asPdf = false), PrintSettings()))
-        assertEquals(1, list.count { it is JobEvent.Failed || it == JobEvent.Completed })
+        assertEquals(1, list.count { it is JobEvent.Failed || it is JobEvent.Completed })
         assertIs<JobEvent.Failed>(list.last())
     }
 
@@ -169,9 +169,9 @@ class PrintEngineTest {
         assertEquals(1, reloadCalls)
         assertEquals(1, list.count { it == JobEvent.NeedsReload })
         // Exactly one Completed overall (the first pass's completion is held back), after the reload event.
-        assertEquals(1, list.count { it == JobEvent.Completed })
-        assertTrue(list.indexOf(JobEvent.NeedsReload) < list.indexOf(JobEvent.Completed))
-        assertEquals(JobEvent.Completed, list.last())
+        assertEquals(1, list.count { it is JobEvent.Completed })
+        assertTrue(list.indexOf(JobEvent.NeedsReload) < list.indexOfFirst { it is JobEvent.Completed })
+        assertEquals(JobEvent.Completed.CONFIRMED, list.last())
     }
 
     @Test
@@ -180,7 +180,7 @@ class PrintEngineTest {
         val list = events(engine(), PrintRequest(protocol, SyntheticDocument.a4Pages(2, asPdf = false), PrintSettings(sides = Sides.TWO_SIDED_LONG_EDGE), awaitReload = { false }))
         assertEquals(1, protocol.submissions.size, "only the front side was sent")
         assertEquals(JobEvent.Canceled, list.last())
-        assertTrue(list.none { it == JobEvent.Completed })
+        assertTrue(list.none { it is JobEvent.Completed })
     }
 
     @Test
@@ -203,11 +203,11 @@ class PrintEngineTest {
             l(JobEvent.Accepted("7"))
             l(JobEvent.Attention(listOf(issue)))
             l(JobEvent.Printing(1))
-            l(JobEvent.Completed)
+            l(JobEvent.Completed.CONFIRMED)
         })
         val list = events(engine(), PrintRequest(protocol, SyntheticDocument.a4Pages(1, asPdf = false), PrintSettings()))
         assertTrue(JobEvent.Attention(listOf(issue)) in list)
-        assertEquals(JobEvent.Completed, list.last())
+        assertEquals(JobEvent.Completed.CONFIRMED, list.last())
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
