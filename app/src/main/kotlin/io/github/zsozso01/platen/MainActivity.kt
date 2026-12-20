@@ -164,7 +164,7 @@ private fun PlatenApp(vm: AppViewModel, needsPrinterFirst: Boolean, onNeedsPrint
         if (showAdd) vm.startDiscovery()
         onDispose { vm.stopDiscovery() }
     }
-    if (showAdd) AddPrinterDialog(discovered = discovered, usbPrinters = usbPrinters, onDismiss = { showAdd = false }, add = { vm.addPrinter(it) }, addUsb = { vm.addUsbPrinter(it) })
+    if (showAdd) AddPrinterDialog(discovered = discovered, usbPrinters = usbPrinters, onDismiss = { showAdd = false }, add = { text, credentials -> vm.addPrinter(text, credentials) }, addUsb = { vm.addUsbPrinter(it) })
 
     Box(Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = if (currentSession != null) 76.dp else 12.dp), contentAlignment = Alignment.BottomCenter) {
         AnimatedVisibility(visible = job != null, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {

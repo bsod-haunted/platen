@@ -15,3 +15,4 @@ decision, consequences. A superseded record stays in the folder with its status 
 | [0008](0008-rendering-and-pdf-handling.md) | Rendering, layout and PDF handling | accepted |
 | [0009](0009-usb-routes-and-honest-job-tracking.md) | USB routes (IPP over USB first, PJL fallback) and honest job tracking | accepted |
 | [0010](0010-pdf-from-page-images.md) | A PDF made of page images for printers without raster formats | accepted |
+| [0011](0011-encrypted-printer-credentials.md) | Printer credentials are stored encrypted with the Android Keystore | accepted |

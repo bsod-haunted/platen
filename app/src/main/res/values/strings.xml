@@ -30,6 +30,10 @@
     <string name="add_error_encryption">This printer only accepts encrypted connections, which Platen does not support yet.</string>
     <string name="add_error_secure">Encrypted ipps:// addresses are not supported yet. Use the plain address of the printer.</string>
     <string name="add_error_auth">This printer asks for a user name and password, which Platen does not support yet.</string>
+    <string name="add_auth_title">The print server asks for a user name and password</string>
+    <string name="add_auth_user">User name</string>
+    <string name="add_auth_password">Password</string>
+    <string name="add_auth_button">Connect</string>
     <string name="add_nearby_title">Printers on your network</string>
     <string name="add_nearby_searching">Looking for printers…</string>
     <string name="add_nearby_none">None found yet. Enter the address below if you know it.</string>
@@ -236,7 +240,7 @@
 
     <!-- Failures -->
     <string name="fail_unreachable">Could not reach the printer. Check that it is on and on the same Wi-Fi.</string>
-    <string name="fail_auth">The printer wants a user name and password, which Platen does not support yet.</string>
+    <string name="fail_auth">The print server wants a user name and password. Remove the printer and add it again to enter credentials.</string>
     <string name="fail_encryption">The printer only accepts encrypted connections, which Platen does not support yet.</string>
     <string name="fail_certificate">The printer\'s security certificate is not trusted.</string>
     <string name="fail_rejected">The printer refused the job: %1$s</string>

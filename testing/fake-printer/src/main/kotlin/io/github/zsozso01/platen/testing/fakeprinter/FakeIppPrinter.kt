@@ -60,6 +60,15 @@ class FakeBehavior {
 
     /** Report jobs as `processing-stopped` (for example out of paper) instead of progressing. */
     @Volatile var jobStopped: Boolean = false
+
+    /**
+     * When set, every request without a matching `Authorization: Basic` header gets `401` with a
+     * `WWW-Authenticate` challenge, like a CUPS server with `AuthType Default`.
+     */
+    @Volatile var basicAuth: Pair<String, String>? = null
+
+    /** Queue names the fake CUPS-private `CUPS-Get-Printers` reports. Empty: one queue named after the profile. */
+    @Volatile var cupsQueues: List<String> = emptyList()
 }
 
 /**
@@ -167,6 +176,14 @@ class FakeIppPrinter(
             respondHttp(out, 404, "Not Found", keepAlive)
             return true
         }
+        behavior.basicAuth?.let { (user, password) ->
+            val expected = "Basic " + java.util.Base64.getEncoder().encodeToString("$user:$password".toByteArray(Charsets.ISO_8859_1))
+            if (headers["authorization"] != expected) {
+                readBody(input, headers)
+                respondHttp(out, 401, "Unauthorized", keepAlive, mapOf("WWW-Authenticate" to "Basic realm=\"printer\""))
+                return true
+            }
+        }
         behavior.requiredHost?.let { required ->
             if (headers["host"]?.substringBefore(':') != required) {
                 readBody(input, headers)
@@ -232,9 +249,10 @@ class FakeIppPrinter(
         return out.toByteArray()
     }
 
-    private fun respondHttp(out: java.io.OutputStream, status: Int, reason: String, keepAlive: Boolean) {
+    private fun respondHttp(out: java.io.OutputStream, status: Int, reason: String, keepAlive: Boolean, extraHeaders: Map<String, String> = emptyMap()) {
         val connection = if (keepAlive) "" else "Connection: close\r\n"
-        out.write("HTTP/1.1 $status $reason\r\nContent-Length: 0\r\n$connection\r\n".toByteArray())
+        val extra = extraHeaders.entries.joinToString("") { (k, v) -> "$k: $v\r\n" }
+        out.write("HTTP/1.1 $status $reason\r\nContent-Length: 0\r\n$extra$connection\r\n".toByteArray())
         out.flush()
     }
 
@@ -273,7 +291,25 @@ class FakeIppPrinter(
             IppOperation.PRINT_JOB -> validateOrPrint(request, document, print = true)
             IppOperation.GET_JOB_ATTRIBUTES -> getJobAttributes(request)
             IppOperation.CANCEL_JOB -> cancelJob(request)
+            IppOperation.CUPS_GET_PRINTERS -> cupsGetPrinters(request)
             else -> status(IppStatus.SERVER_ERROR_OPERATION_NOT_SUPPORTED, request.requestId)
+        }
+    }
+
+    /** CUPS-private `CUPS-Get-Printers`: one printer-attributes group per queue the server serves. */
+    private fun cupsGetPrinters(request: IppMessage): IppMessage {
+        val names = behavior.cupsQueues.ifEmpty { listOf("Fake Inkjet 3700 series") }
+        return ippMessage(IppStatus.SUCCESSFUL_OK, request.requestId) {
+            group(GroupTag.OPERATION_ATTRIBUTES) {
+                charset("attributes-charset", "utf-8")
+                naturalLanguage("attributes-natural-language", "en")
+            }
+            for (name in names) {
+                group(GroupTag.PRINTER_ATTRIBUTES) {
+                    name("printer-name", name)
+                    text("printer-make-and-model", "Fake $name")
+                }
+            }
         }
     }
 

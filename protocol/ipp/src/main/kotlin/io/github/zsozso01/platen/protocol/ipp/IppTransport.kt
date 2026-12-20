@@ -6,6 +6,7 @@ import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.Base64
 
 /**
  * A bidirectional byte pipe to a printer's IPP endpoint. Implemented over TCP and TLS sockets by the
@@ -38,7 +39,24 @@ public class IppDocument(
     public val stream: InputStream,
     /** Exact size if known. Known sizes are sent with `Content-Length`; unknown ones are chunked. */
     public val length: Long? = null,
+    /**
+     * Opens the same document again from the start, for a request that has to be repeated (with
+     * credentials, after the printer answered 401). Null when the document can only be read once; such a
+     * request is not repeated. The transport closes the streams it opens this way.
+     */
+    public val reopen: (() -> InputStream)? = null,
 )
+
+/**
+ * Whether a printer has asked for credentials. One instance is shared by every request to the same
+ * endpoint, so once the printer has answered 401, later requests carry the credentials from the start
+ * instead of sending each document twice.
+ */
+public class HttpAuthState {
+    @Volatile
+    public var challenged: Boolean = false
+        internal set
+}
 
 public class HttpResponse(
     public val status: Int,
@@ -80,10 +98,23 @@ public class IppHttpTransport(
      * response without framing is reported as an error instead.
      */
     private val allowReadToEnd: Boolean = true,
+    /**
+     * Sent as HTTP Basic authentication (`Authorization: Basic ...`). Over an [encrypted] connection they
+     * go with every request; over plain HTTP only once the printer has answered 401, so a printer that never
+     * asks never sees them in the clear.
+     */
+    private val credentials: PrinterCredentials? = null,
+    /** True when [connector] gives TLS connections, so credentials may be sent before they are asked for. */
+    private val encrypted: Boolean = false,
+    /** Remembers a 401 across requests; share one per endpoint. */
+    private val authState: HttpAuthState = HttpAuthState(),
 ) {
     /**
      * Sends [ipp] followed by [document] and returns the response. [onBytesSent] receives the running
      * total of document bytes written. Throws [IppHttpException] for non-200 answers.
+     *
+     * Over plain HTTP, a 401 answer to a request sent without credentials is retried once with them, if
+     * there are credentials and the document (if any) can be [reopened][IppDocument.reopen].
      */
     @Throws(IOException::class)
     public fun post(
@@ -91,11 +122,25 @@ public class IppHttpTransport(
         document: IppDocument? = null,
         onBytesSent: (Long) -> Unit = {},
     ): HttpResponse {
+        val creds = credentials ?: return exchange(ipp, document, onBytesSent, null)
+        val authenticate = encrypted || authState.challenged
+        try {
+            return exchange(ipp, document, onBytesSent, creds.takeIf { authenticate })
+        } catch (e: IppHttpException) {
+            if (authenticate || !e.needsAuthentication) throw e
+            authState.challenged = true
+            if (document == null) return exchange(ipp, null, onBytesSent, creds)
+            val reopen = document.reopen ?: throw e
+            reopen().use { again -> return exchange(ipp, IppDocument(again, document.length), onBytesSent, creds) }
+        }
+    }
+
+    private fun exchange(ipp: ByteArray, document: IppDocument?, onBytesSent: (Long) -> Unit, auth: PrinterCredentials?): HttpResponse {
         connector.connect().use { connection ->
             val input = BufferedInputStream(connection.input, 8 * 1024)
             var writeFailure: IOException? = null
             try {
-                writeRequest(connection.output, ipp, document, onBytesSent)
+                writeRequest(connection.output, ipp, document, onBytesSent, auth)
             } catch (e: IOException) {
                 // A printer that rejects the request early (401, 426, ...) may close the connection
                 // while we are still sending. Its answer is usually already in our receive buffer.
@@ -112,7 +157,7 @@ public class IppHttpTransport(
         }
     }
 
-    private fun writeRequest(out: OutputStream, ipp: ByteArray, document: IppDocument?, onBytesSent: (Long) -> Unit) {
+    private fun writeRequest(out: OutputStream, ipp: ByteArray, document: IppDocument?, onBytesSent: (Long) -> Unit, auth: PrinterCredentials?) {
         val knownLength = if (document == null) 0L else document.length
         val total = knownLength?.plus(ipp.size)
         val head = buildString {
@@ -124,6 +169,7 @@ public class IppHttpTransport(
             append("Accept-Encoding: identity\r\n")
             if (sendConnectionClose) append("Connection: close\r\n")
             for ((k, v) in extraHeaders) append(k).append(": ").append(v).append("\r\n")
+            auth?.let { append("Authorization: Basic ").append(Base64.getEncoder().encodeToString("${it.userName}:${it.password}".toByteArray(Charsets.ISO_8859_1))).append("\r\n") }
             if (total != null) append("Content-Length: ").append(total).append("\r\n") else append("Transfer-Encoding: chunked\r\n")
             append("\r\n")
         }

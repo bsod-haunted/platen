@@ -119,6 +119,17 @@ public class IppClient(
         return parseJob(response)
     }
 
+    /**
+     * Asks a CUPS print server for the names of its queues (`CUPS-Get-Printers`). CUPS does not support
+     * the standard `Get-Printers`, so this uses the private operation. Empty when the server does not
+     * answer it.
+     */
+    @Throws(IOException::class)
+    public fun printerQueueNames(): List<String> {
+        val response = execute(IppOperation.CUPS_GET_PRINTERS) { }
+        return response.message.groups(GroupTag.PRINTER_ATTRIBUTES).mapNotNull { it.get("printer-name")?.string() }
+    }
+
     @Throws(IOException::class)
     public fun getJobAttributes(jobId: Int): IppJobStatus {
         val response = execute(IppOperation.GET_JOB_ATTRIBUTES) {

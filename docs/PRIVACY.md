@@ -11,6 +11,13 @@ Platen is a printing tool. It is designed so that it *cannot* leak what you prin
   the project.
 * **Your documents stay on your device** until you send them to your printer. Temporary files used while
   printing are deleted afterwards.
+* **Printer credentials are encrypted at rest.** If a print server asks for a username and password,
+  they are stored in the printer list encrypted with a key in the Android Keystore (AES-256-GCM,
+  using the platform Keystore API directly — no extra dependency). The key is non-exportable and
+  hardware-backed where the device has one, so a copy of the file cannot be read anywhere else.
+  App backups are off, so nothing is copied to the cloud. Uninstalling the app or clearing its data
+  destroys the key and the saved credentials; you re-enter them when you re-add the printer. There is
+  no recovery path, by design. See [ADR 0011](adr/0011-encrypted-printer-credentials.md).
 * **Diagnostic reports are manual.** The *Diagnostics* button (on the home screen, and after a failed job)
   opens the system share sheet with a text report: the app and Android version, the phone model, the
   descriptors of USB printers that are plugged in (vendor and product id, interface classes, endpoints)

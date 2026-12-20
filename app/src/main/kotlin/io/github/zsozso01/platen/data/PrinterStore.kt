@@ -23,6 +23,15 @@ data class SavedUsb(
 )
 
 /**
+ * Credentials for a print server that asks for them. Stored encrypted at rest: the printer list
+ * (including these fields) is written through an Android Keystore key, so they never sit on disk in
+ * the clear — see [KeystorePrinterListFile] and docs/adr/0011. A password never leaves the device
+ * except as HTTP Basic authentication to the printer itself.
+ */
+@Serializable
+data class SavedCredentials(val userName: String, val password: String)
+
+/**
  * A printer the user added, as stored on disk. Only what is needed to reach it again; capabilities are
  * asked afresh each time. A network printer has [host], [port] and [path]; a USB printer has [usb] instead.
  */
@@ -35,6 +44,8 @@ data class SavedPrinter(
     val path: String = "",
     val makeAndModel: String? = null,
     val usb: SavedUsb? = null,
+    /** Credentials for a print server that asks for them (CUPS with `AuthType Default`). Null: none. */
+    val credentials: SavedCredentials? = null,
 ) {
     val hostHeader: String get() = if (port == 631) host else "$host:$port"
     val uri: String get() = "ipp://$hostHeader$path"

@@ -112,6 +112,12 @@ public object IppOperation {
     public const val CLOSE_JOB: Int = 0x003B
     public const val IDENTIFY_PRINTER: Int = 0x003C
 
+    /**
+     * CUPS-private `CUPS-Get-Printers`: enumerates the queues of a CUPS print server. CUPS does not
+     * support the standard `Get-Printers` (0x004F), so Platen uses this to find `/printers/<queue>` paths.
+     */
+    public const val CUPS_GET_PRINTERS: Int = 0x4002
+
     public fun name(code: Int): String = when (code) {
         PRINT_JOB -> "Print-Job"
         PRINT_URI -> "Print-URI"
@@ -132,6 +138,7 @@ public object IppOperation {
         CANCEL_MY_JOBS -> "Cancel-My-Jobs"
         CLOSE_JOB -> "Close-Job"
         IDENTIFY_PRINTER -> "Identify-Printer"
+        CUPS_GET_PRINTERS -> "CUPS-Get-Printers"
         else -> "operation(0x${code.toString(16)})"
     }
 }

@@ -1,5 +1,8 @@
 package io.github.zsozso01.platen.route.ipp
 
+import io.github.zsozso01.platen.protocol.ipp.IppClient
+import io.github.zsozso01.platen.protocol.ipp.IppHttpTransport
+import io.github.zsozso01.platen.protocol.ipp.PrinterCredentials
 import io.github.zsozso01.platen.testing.fakeprinter.FakeIppPrinter
 import io.github.zsozso01.platen.testing.fakeprinter.FakePrinterProfile
 import io.github.zsozso01.platen.transport.network.PrinterAddress
@@ -20,7 +23,9 @@ class IppAddressProbeTest {
 
     private fun fake(path: String) = FakeIppPrinter(FakePrinterProfile.inkjetRasterOnly, path = path).also(printers::add)
 
-    private fun probe(text: String) = IppAddressProbe.probe(PrinterAddress.parse(text)!!) { TcpConnector(it.host, it.port, connectTimeoutMillis = 1_000) }
+    private fun probe(text: String) = IppAddressProbe.probe(PrinterAddress.parse(text)!!, { TcpConnector(it.host, it.port, connectTimeoutMillis = 1_000) })
+
+    private fun probe(text: String, credentials: PrinterCredentials) = IppAddressProbe.probe(PrinterAddress.parse(text)!!, { TcpConnector(it.host, it.port, connectTimeoutMillis = 1_000) }, credentials)
 
     @Test
     fun `a bare host finds the printer at whichever usual path it uses`() {
@@ -57,7 +62,29 @@ class IppAddressProbeTest {
         printer.behavior.httpStatus = 426
         assertEquals(AddressProbeException.Reason.ENCRYPTION_REQUIRED, assertFailsWith<AddressProbeException> { probe("127.0.0.1:${printer.port}") }.reason)
         printer.behavior.httpStatus = 401
-        assertEquals(AddressProbeException.Reason.AUTHENTICATION_REQUIRED, assertFailsWith<AddressProbeException> { probe("127.0.0.1:${printer.port}") }.reason)
+        assertEquals(AddressProbeException.Reason.AUTHENTICATION_REQUIRED_CREDENTIALS, assertFailsWith<AddressProbeException> { probe("127.0.0.1:${printer.port}") }.reason)
+    }
+
+    @Test
+    fun `a server that wants credentials says so with a distinct reason`() {
+        val printer = fake("/ipp/print")
+        printer.behavior.basicAuth = "user" to "secret"
+        val e = assertFailsWith<AddressProbeException> { probe("127.0.0.1:${printer.port}") }
+        assertEquals(AddressProbeException.Reason.AUTHENTICATION_REQUIRED_CREDENTIALS, e.reason)
+        // With the right credentials the same server answers normally.
+        val found = IppAddressProbe.probe(PrinterAddress.parse("127.0.0.1:${printer.port}")!!, { TcpConnector(it.host, it.port, connectTimeoutMillis = 1_000) }, PrinterCredentials("user", "secret"))
+        assertEquals("/ipp/print", found.path)
+        assertEquals("Fake Inkjet 3700 series", found.probe.makeAndModel)
+        // The server saw the Basic header.
+        assertTrue(printer.requestHeaders.any { it["authorization"]?.startsWith("Basic ") == true })
+    }
+
+    @Test
+    fun `a CUPS server's queues can be enumerated`() {
+        val printer = fake("/")
+        printer.behavior.cupsQueues = listOf("QueueOne", "QueueTwo")
+        val client = IppClient(IppHttpTransport(printer.connector(), "127.0.0.1:${printer.port}", "/"), "ipp://127.0.0.1:${printer.port}/")
+        assertEquals(listOf("QueueOne", "QueueTwo"), client.printerQueueNames())
     }
 
     @Test

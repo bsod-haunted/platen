@@ -217,4 +217,80 @@ class IppClientTest {
         val printer = fake(FakePrinterProfile.laserPdf)
         assertNotNull(clientFor(printer, sendClose = false).getPrinterAttributes())
     }
+
+    // --- credentials ---------------------------------------------------------------------------
+
+    private val credentials = PrinterCredentials("user", "secret")
+
+    private fun authClient(printer: FakeIppPrinter, encrypted: Boolean = false) = IppClient(
+        IppHttpTransport(printer.connector(), "127.0.0.1:${printer.port}", printer.path, credentials = credentials, encrypted = encrypted),
+        printer.uri,
+    )
+
+    private fun FakeIppPrinter.authorizationHeaders(): List<String?> = requestHeaders.map { it["authorization"] }
+
+    @Test
+    fun `over plain http credentials are not sent to a printer that never asks for them`() {
+        val printer = fake(FakePrinterProfile.laserPdf)
+        val client = authClient(printer)
+        client.getPrinterAttributes()
+        val doc = Random(5).nextBytes(2_000)
+        client.printJob(IppFormats.PDF, "j", emptyList(), IppDocument(ByteArrayInputStream(doc), doc.size.toLong(), reopen = { ByteArrayInputStream(doc) }))
+        assertContentEquals(doc, printer.jobs.single().document)
+        assertTrue(printer.authorizationHeaders().all { it == null }, "headers: ${printer.authorizationHeaders()}")
+    }
+
+    @Test
+    fun `over plain http credentials follow a 401 and are then sent from the start`() {
+        val printer = fake(FakePrinterProfile.laserPdf).also { it.behavior.basicAuth = "user" to "secret" }
+        val client = authClient(printer)
+
+        assertNotNull(client.getPrinterAttributes())
+        assertEquals(2, printer.requestHeaders.size, "asked once without, then once with credentials")
+        assertEquals(null, printer.authorizationHeaders()[0])
+        assertTrue(printer.authorizationHeaders()[1]!!.startsWith("Basic "))
+
+        // The printer has asked once: the job carries the credentials on its first try.
+        val doc = Random(6).nextBytes(5_000)
+        client.printJob(IppFormats.PDF, "j", emptyList(), IppDocument(ByteArrayInputStream(doc), doc.size.toLong()))
+        assertEquals(3, printer.requestHeaders.size)
+        assertTrue(printer.authorizationHeaders()[2]!!.startsWith("Basic "))
+        assertContentEquals(doc, printer.jobs.single().document)
+    }
+
+    @Test
+    fun `a document that is challenged first is sent again from the start`() {
+        val printer = fake(FakePrinterProfile.laserPdf).also { it.behavior.basicAuth = "user" to "secret" }
+        val doc = Random(7).nextBytes(50_000)
+        val progress = mutableListOf<Long>()
+        authClient(printer).printJob(
+            IppFormats.PDF,
+            "j",
+            emptyList(),
+            IppDocument(ByteArrayInputStream(doc), doc.size.toLong(), reopen = { ByteArrayInputStream(doc) }),
+            progress::add,
+        )
+        assertEquals(listOf(null, true), printer.authorizationHeaders().map { it?.startsWith("Basic ") })
+        assertContentEquals(doc, printer.jobs.single().document)
+        assertEquals(doc.size.toLong(), progress.last())
+    }
+
+    @Test
+    fun `a challenged document that cannot be read again fails with the 401`() {
+        val printer = fake(FakePrinterProfile.laserPdf).also { it.behavior.basicAuth = "user" to "secret" }
+        val e = assertFailsWith<IppHttpException> {
+            authClient(printer).printJob(IppFormats.PDF, "j", emptyList(), IppDocument(ByteArrayInputStream(byteArrayOf(1, 2, 3)), 3))
+        }
+        assertTrue(e.needsAuthentication)
+        assertEquals(1, printer.requestHeaders.size, "not repeated without the document")
+        assertTrue(printer.jobs.isEmpty())
+    }
+
+    @Test
+    fun `over an encrypted connection credentials are sent from the first request`() {
+        val printer = fake(FakePrinterProfile.laserPdf).also { it.behavior.basicAuth = "user" to "secret" }
+        assertNotNull(authClient(printer, encrypted = true).getPrinterAttributes())
+        assertEquals(1, printer.requestHeaders.size)
+        assertTrue(printer.authorizationHeaders().single()!!.startsWith("Basic "))
+    }
 }

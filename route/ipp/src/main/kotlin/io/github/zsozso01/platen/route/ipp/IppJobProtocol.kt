@@ -10,8 +10,10 @@ import io.github.zsozso01.platen.core.model.PrinterIssue
 import io.github.zsozso01.platen.core.model.PrinterState
 import io.github.zsozso01.platen.core.model.Severity
 import io.github.zsozso01.platen.protocol.ipp.IppClient
+import io.github.zsozso01.platen.protocol.ipp.PrinterCredentials
 import io.github.zsozso01.platen.protocol.ipp.IppConnection
 import io.github.zsozso01.platen.protocol.ipp.IppConnector
+import io.github.zsozso01.platen.protocol.ipp.HttpAuthState
 import io.github.zsozso01.platen.protocol.ipp.IppDocument
 import io.github.zsozso01.platen.protocol.ipp.IppHttpException
 import io.github.zsozso01.platen.protocol.ipp.IppHttpTransport
@@ -38,7 +40,17 @@ public class IppEndpoint(
      * response without framing is an error rather than something to wait out.
      */
     public val persistentConnection: Boolean = false,
-)
+    /**
+     * Sent as HTTP Basic authentication when the server demands credentials. Null: send none. Over a plain
+     * connection they are only sent after the printer has answered 401.
+     */
+    public val credentials: PrinterCredentials? = null,
+    /** True when [connector] gives TLS connections (`ipps`); then [credentials] go with every request. */
+    public val encrypted: Boolean = false,
+) {
+    /** Whether this printer has asked for credentials, remembered across the requests of one probe or job. */
+    internal val authState: HttpAuthState = HttpAuthState()
+}
 
 /**
  * The IPP job protocol: probes capabilities, sends a job with `Print-Job`, and follows it with
@@ -61,6 +73,9 @@ public class IppJobProtocol(
             path = endpoint.path,
             sendConnectionClose = !endpoint.persistentConnection,
             allowReadToEnd = !endpoint.persistentConnection,
+            credentials = endpoint.credentials,
+            encrypted = endpoint.encrypted,
+            authState = endpoint.authState,
         ),
         endpoint.printerUri,
         endpoint.userName,
@@ -106,7 +121,7 @@ public class IppJobProtocol(
                         documentFormat = submission.format.mime,
                         jobName = submission.jobName,
                         jobTemplate = template,
-                        document = IppDocument(input, total),
+                        document = IppDocument(input, total, reopen = { FileInputStream(submission.payload) }),
                         onBytesSent = { sent -> listener(JobEvent.Sending(sent, total)) },
                     )
                 }
