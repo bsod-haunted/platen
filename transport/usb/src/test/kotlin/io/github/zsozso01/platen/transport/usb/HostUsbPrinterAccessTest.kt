@@ -46,7 +46,48 @@ class HostUsbPrinterAccessTest {
     fun `an interface is claimed before its alternate setting is selected`() {
         val host = host()
         access(host).openIppPipes(ippPlan())
-        assertEquals(listOf("claim 0", "alt 0/1", "claim 1", "alt 1/0"), host.log.toList())
+        // Interface 1 has only alternate 0: there is nothing to select, so no SET_INTERFACE goes out.
+        assertEquals(listOf("claim 0", "alt 0/1", "claim 1"), host.log.toList())
+    }
+
+    /** The Samsung M2070 layout: a vendor interface 0 and a printer interface 1 with alternate 0 only. */
+    private val m2070 = UsbDeviceInfo(
+        0x04E8, 0x3469, "Samsung", "M2070 Series", null,
+        listOf(
+            UsbInterfaceInfo(0, 0, 0, 0xFF, 0xFF, 0xFF, listOf(UsbEndpointInfo(0x04, false, true, 512), UsbEndpointInfo(0x83, true, true, 512))),
+            UsbInterfaceInfo(0, 1, 0, 7, 1, 2, listOf(UsbEndpointInfo(0x02, false, true, 512), UsbEndpointInfo(0x81, true, true, 512))),
+        ),
+    )
+
+    @Test
+    fun `a printer interface with a single alternate 0 is claimed without SET_INTERFACE and still written`() {
+        val host = host(m2070)
+        val plan = legacyPlan(m2070)
+        assertEquals(1, plan.iface.interfaceNumber)
+        access(host).openLegacy(plan).use { ch ->
+            val data = "UNIRAST\u0000".toByteArray(Charsets.ISO_8859_1)
+            ch.write(data, 0, data.size)
+        }
+        assertEquals(listOf("claim 1", "release 1"), host.log.filterNot { it.startsWith("control") || it == "close" })
+    }
+
+    @Test
+    fun `a printer interface with several alternates still gets its alternate selected`() {
+        val host = host()
+        access(host).openLegacy(legacyPlan()).close()
+        assertEquals(listOf("claim 0", "alt 0/0", "release 0"), host.log.toList())
+    }
+
+    @Test
+    fun `recovering a pipe on a single alternate 0 sends no SET_INTERFACE, on a chosen alternate it does`() {
+        val host = host()
+        val pipes = access(host).openIppPipes(ippPlan())
+        host.log.clear()
+        assertTrue(pipes[1].recover())
+        assertTrue(host.log.none { it.startsWith("alt") }, "interface 1 has only alternate 0: ${host.log}")
+        host.log.clear()
+        assertTrue(pipes[0].recover())
+        assertTrue("alt 0/1" in host.log, "interface 0 runs IPP on alternate 1: ${host.log}")
     }
 
     @Test
