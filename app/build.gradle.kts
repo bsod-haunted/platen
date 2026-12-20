@@ -1,7 +1,18 @@
+import java.util.Properties
+
 plugins {
     id("platen.android.application")
     id("platen.android.compose")
     alias(libs.plugins.kotlin.serialization)
+}
+
+// Release signing: if keystore.properties sits next to this file, the release build is signed with it.
+// The file and the keystore it names are gitignored and stay on this machine: they are the app's
+// signing identity for updates (an update with a different key cannot install over an old one).
+// Without the file the release build simply stays unsigned.
+val signingProps = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
 }
 
 android {
@@ -13,11 +24,25 @@ android {
         versionName = "0.2.0"
     }
 
+    signingConfigs {
+        if (!signingProps.isEmpty()) {
+            create("release") {
+                storeFile = rootProject.file(signingProps.getProperty("storeFile"))
+                storePassword = signingProps.getProperty("storePassword")
+                keyAlias = signingProps.getProperty("keyAlias")
+                keyPassword = signingProps.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (!signingProps.isEmpty()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
