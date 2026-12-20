@@ -1,6 +1,9 @@
 package io.github.zsozso01.platen.core.model
 
+import kotlinx.serialization.Serializable
+
 /** A paper size in hundredths of a millimetre, the unit IPP and the PWG media names use. */
+@Serializable
 public data class MediaSize(
     val widthHundredthsMm: Int,
     val heightHundredthsMm: Int,
@@ -46,6 +49,7 @@ public data class MediaSize(
 }
 
 /** The part of the sheet the printer cannot print on, in hundredths of a millimetre. */
+@Serializable
 public data class Margins(
     val top: Int,
     val right: Int,
@@ -65,7 +69,9 @@ public data class Margins(
 }
 
 /** An input tray or feeder. [id] is the protocol's own name (an IPP keyword such as `tray-1`). */
+@Serializable
 public data class MediaSource(val id: String)
 
 /** A paper type, e.g. `stationery` or `photographic-glossy`. [id] is the protocol's own name. */
+@Serializable
 public data class MediaType(val id: String)

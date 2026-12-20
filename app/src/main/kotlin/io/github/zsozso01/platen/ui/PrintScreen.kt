@@ -27,9 +27,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -39,6 +41,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -83,6 +86,7 @@ import io.github.zsozso01.platen.core.model.PrinterCapabilities
 import io.github.zsozso01.platen.core.model.Quality
 import io.github.zsozso01.platen.core.model.Scaling
 import io.github.zsozso01.platen.core.model.Sides
+import io.github.zsozso01.platen.data.SavedPreset
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -301,6 +305,8 @@ private fun PrinterSection(state: PrintUiState, session: PrintSession) {
 private fun Settings(state: PrintUiState, session: PrintSession, caps: PrinterCapabilities, plan: PrintPlan?) {
     val s = state.settings
     Column(Modifier.fillMaxWidth()) {
+        PresetsCard(state, session)
+
         SettingsCard(stringResource(R.string.section_basic), stringResource(R.string.section_basic_hint)) {
             Stepper(stringResource(R.string.setting_copies), s.copies, 1..99) { n -> session.update { it.copy(copies = n) } }
             if (s.copies > 1) {
@@ -401,6 +407,61 @@ private fun Settings(state: PrintUiState, session: PrintSession, caps: PrinterCa
                 DropdownSetting(stringResource(R.string.setting_tray), options, s.tray) { t -> session.update { it.copy(tray = t) } }
             }
         }
+    }
+}
+
+/**
+ * Saved settings presets. Presets are global, not per printer: [io.github.zsozso01.platen.core.model.PrintSettings]
+ * is "what the user asked for, independent of any printer", and the planner adapts it to the chosen one
+ * (a tray the printer lacks is ignored, paper is matched by size). Tapping a preset applies it; the
+ * derived fields (page-range text, custom margin) follow in the session.
+ */
+@Composable
+private fun PresetsCard(state: PrintUiState, session: PrintSession) {
+    var showSaveDialog by rememberSaveable { mutableStateOf(false) }
+    SettingsCard(stringResource(R.string.section_presets), stringResource(R.string.section_presets_hint)) {
+        if (state.presets.isEmpty()) {
+            Text(stringResource(R.string.preset_none), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        state.presets.forEach { preset ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    preset.name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.weight(1f).clickable { session.applyPreset(preset) }.padding(vertical = 10.dp),
+                )
+                IconButton(onClick = { session.deletePreset(preset.name) }) {
+                    Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.preset_delete, preset.name))
+                }
+            }
+        }
+        OutlinedButton(onClick = { showSaveDialog = true }) {
+            Text(stringResource(R.string.preset_save))
+        }
+    }
+    if (showSaveDialog) {
+        var name by rememberSaveable { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showSaveDialog = false },
+            title = { Text(stringResource(R.string.preset_save_title)) },
+            text = {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(stringResource(R.string.preset_name_label)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { session.savePreset(name); showSaveDialog = false }, enabled = name.isNotBlank()) {
+                    Text(stringResource(R.string.preset_save_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaveDialog = false }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
     }
 }
 

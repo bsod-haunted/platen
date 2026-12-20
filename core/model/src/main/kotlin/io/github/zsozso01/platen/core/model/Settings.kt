@@ -1,5 +1,13 @@
 package io.github.zsozso01.platen.core.model
 
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+
 public enum class Sides {
     ONE_SIDED,
     TWO_SIDED_LONG_EDGE,
@@ -22,20 +30,26 @@ public enum class Orientation {
 }
 
 /** How content is fitted to the printable area. Matches the IPP `print-scaling` vocabulary. */
+@Serializable
 public sealed interface Scaling {
     /** Shrink only if the content is too big for the paper; never enlarge. The sensible default. */
+    @Serializable
     public data object ShrinkToFit : Scaling
 
     /** Scale up or down so the whole page fits the printable area. */
+    @Serializable
     public data object FitToPage : Scaling
 
     /** Scale so the printable area is completely covered; the overflow is cropped. */
+    @Serializable
     public data object Fill : Scaling
 
     /** 100%: print at the size the document asks for. */
+    @Serializable
     public data object ActualSize : Scaling
 
     /** A fixed zoom, in percent (1 to 1000). */
+    @Serializable
     public data class Custom(val percent: Int) : Scaling {
         init {
             require(percent in 1..1000) { "Scale must be between 1% and 1000%" }
@@ -44,8 +58,10 @@ public sealed interface Scaling {
 }
 
 /** Which pages of the document to print. Page numbers are 1-based. */
+@Serializable
 public data class PageSelection(
     /** Inclusive ranges in the order given, or null for every page. */
+    @Serializable(with = IntRangesSerializer::class)
     val ranges: List<IntRange>? = null,
     val parity: Parity = Parity.ALL,
 ) {
@@ -70,6 +86,10 @@ public data class PageSelection(
 
     public companion object {
         public val ALL: PageSelection = PageSelection()
+
+        /** Formats [ranges] as the text [parse] reads back: `"1-5, 8"`; empty means every page. */
+        public fun formatRanges(ranges: List<IntRange>?): String =
+            ranges?.joinToString(", ") { if (it.first == it.last) "${it.first}" else "${it.first}-${it.last}" }.orEmpty()
 
         /** Parses text like `1-3, 5, 8-` (an open end means "to the last page"). Returns null if it is malformed. */
         public fun parse(text: String, pageCount: Int): PageSelection? {
@@ -98,14 +118,18 @@ public data class PageSelection(
 }
 
 /** How much empty border to leave around the printed content. */
+@Serializable
 public sealed interface MarginSetting {
     /** Respect only the border the printer physically cannot print on. */
+    @Serializable
     public data object PrinterDefault : MarginSetting
 
     /** Use the whole sheet; the printer clips whatever lies in its unprintable border. */
+    @Serializable
     public data object None : MarginSetting
 
     /** At least these margins (never less than the printer's own unprintable border). */
+    @Serializable
     public data class Custom(val margins: Margins) : MarginSetting
 }
 
@@ -113,6 +137,7 @@ public sealed interface MarginSetting {
 public enum class BookletBinding { LEFT, RIGHT }
 
 /** Several document pages on one sheet. */
+@Serializable
 public data class PagesPerSheet(
     val count: Int = 1,
     val order: Order = Order.LEFT_TO_RIGHT_THEN_DOWN,
@@ -131,6 +156,7 @@ public data class PagesPerSheet(
 }
 
 /** What the user asked for, independent of any printer. The planner turns this into a [PrintPlan]-style decision per printer. */
+@Serializable
 public data class PrintSettings(
     val copies: Int = 1,
     val collate: Boolean = true,
@@ -164,5 +190,26 @@ public data class PrintSettings(
     init {
         require(copies in 1..999) { "Copies must be between 1 and 999" }
         resolutionDpi?.let { require(it in 72..2400) { "Resolution must be between 72 and 2400 dpi" } }
+    }
+}
+
+/**
+ * [IntRange] has no serializer of its own; store each range as the text `PageSelection.parse` reads
+ * (`"1-5"` or `"5"`), so the stored presets stay readable and round-trip through [PageSelection.parse].
+ */
+internal object IntRangesSerializer : KSerializer<List<IntRange>?> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("platen.IntRanges", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: List<IntRange>?) {
+        encoder.encodeString(value?.joinToString(",") { "${it.first}-${it.last}" }.orEmpty())
+    }
+
+    override fun deserialize(decoder: Decoder): List<IntRange>? {
+        val text = decoder.decodeString()
+        if (text.isEmpty()) return null
+        return text.split(',').map { part ->
+            val (first, last) = part.substringBefore('-').toInt() to part.substringAfter('-').toInt()
+            first..last
+        }
     }
 }

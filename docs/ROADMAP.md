@@ -13,7 +13,7 @@ settings, then UX.
 | M1 | **Foundations**: protocol libraries (IEEE 1284 Device ID, PJL, IPP codec/HTTP/client/typed attributes, PWG Raster), domain model, layout planner, fake printer for tests | ✅ done |
 | M2 | **Wi-Fi MVP** (target: HP DeskJet 3700). Done and tested without hardware: capability probe, planner, PWG Raster, IPP `Print-Job`, job status, cancel, manual duplex. The Android app (add by address, PDF/image rendering, preview, settings, print, progress, cancel, manual duplex) is built and works against the fake printer on an emulator. mDNS discovery is built but untested on a real network. **Still to do:** the first test on a real DeskJet | 🚧 in progress |
 | M3 | **USB MVP** (target: HP LaserJet E42540). Done and tested without hardware: interface planning, IPP-over-USB connector, PJL route, PDF-from-images backend, host rules, Android adapter, permission flow, add/list/print in the app, diagnostics report. **Still to do:** the first test on a real E42540 (see its [notes](printers/hp-laserjet-managed-mfp-e42540.md)); an asynchronous bulk-write path if synchronous writes prove unable to cancel | 🚧 in progress |
-| M4 | **PC-class settings**: page ranges, reverse, odd/even, pages per sheet, booklet, scaling (actual / fit / fill / custom), margins, saved presets, print preview | 📋 |
+| M4 | **PC-class settings**: page ranges, reverse, odd/even, pages per sheet, booklet, scaling (actual / fit / fill / custom), margins, saved presets, print preview | ✅ done |
 | M5 | **System integration**: share/"open with" target, Android `PrintService` provider that can open Platen's own UI | 📋 |
 | M6 | **Release**: accessibility pass, translations, F-Droid metadata, Play listing, signed reproducible builds | 📋 |
 

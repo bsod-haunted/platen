@@ -1,6 +1,8 @@
 package io.github.zsozso01.platen
 
 import android.app.Application
+import io.github.zsozso01.platen.data.PlainPrinterListFile
+import io.github.zsozso01.platen.data.PresetStore
 import io.github.zsozso01.platen.data.PrinterStore
 import io.github.zsozso01.platen.job.DiagnosticsLog
 import io.github.zsozso01.platen.job.JobManager
@@ -17,7 +19,9 @@ import java.io.File
 class AppContainer(app: Application) {
     /** Outlives every screen: print jobs run here. */
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    val printerStore = PrinterStore(File(app.filesDir, "printers.json"))
+    val printerStore = PrinterStore(PlainPrinterListFile(File(app.filesDir, "printers.json")))
+    /** Saved settings presets; no secrets in them, so they are plain JSON. */
+    val presetStore = PresetStore(PlainPrinterListFile(File(app.filesDir, "presets.json")))
     val documentOpener = DocumentOpener(app)
     val diagnostics = DiagnosticsLog()
 
