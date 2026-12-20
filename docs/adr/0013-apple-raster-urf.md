@@ -79,13 +79,46 @@ Three changes make such printers printable:
   accepts a URF job over this interface also understands, and it is what closes the job on
   the M2070 (verified on hardware). A URF job on a printer that *does* offer IPP over USB
   still goes over IPP, where the protocol tracks the job properly.
-* **When nothing usable is reported about page languages, Platen assumes Apple Raster**
-  (`PjlCapabilityMapper`): no Device ID, or one listing only languages Platen cannot produce,
-  yields `image/urf` with `Provenance.ASSUMED`. This is the assumption that most recent printers,
-  USB-only ones included, accept URF over USB; the provenance keeps it visible, and a printer that
-  proves otherwise becomes a documented quirk rather than an unprintable device.
+* **When no page language is named at all, Platen assumes Apple Raster**
+  (`PjlCapabilityMapper`): no Device ID (the request STALLs or returns nothing), or one without a
+  command set or naming only PJL, and no PJL language list, yields `image/urf` with
+  `Provenance.ASSUMED`. This is the assumption that most recent printers, USB-only ones included,
+  accept URF over USB; the provenance keeps it visible, and a printer that proves otherwise becomes
+  a documented quirk rather than an unprintable device. A printer that *does* name its languages,
+  none of which Platen can produce, gets no formats, and planning says so.
+* **URF on the classic interface defaults to 8-bit grey at 600 dpi.** When URF is the only raster
+  format and neither PJL (`RENDERMODE`, `RESOLUTION`) nor a `URF:` field in the Device ID says
+  anything about colour or resolution, the capabilities carry a raster profile of `sgray_8` (W8, the
+  URF baseline) at 600 dpi, colour mode monochrome, all `Provenance.ASSUMED`. Sending 24-bit sRGB at
+  300 dpi is wrong for a black-and-white laser; 600 dpi is the resolution verified through CUPS on
+  the M2070.
+* **An unprobed URF job goes straight to the classic interface.** No PJL probe (Device ID, `INFO`
+  queries, UEL) is run on the classic interface right before the raster; IPP over USB is still
+  probed and preferred. A URF job cancelled half way is ended with the printer class `SOFT_RESET`
+  on a fresh claim, then the UEL, so the printer drops the partial page instead of reading the UEL
+  as pixels. Such jobs complete as "all data sent", not as confirmed by the printer.
 * **The byte-identical check against the installed CUPS is now a script**
   (`scripts/urf-oracle-check.sh`): it generates two synthetic pages through Platen's `UrfWriter`,
   converts the same pixels through the local CUPS, and requires the two URF files to be identical
   byte for byte (the page-count difference is neutralised, so identity is exact). It was
   negative-tested: an injected encoder drift is caught.
+
+## Addendum 2026-12-20 (later): no SET_INTERFACE for a single alternate 0
+
+On Android, every URF job to the M2070 printed as text garbage, while the very same URF bytes
+(the phone's captured job, sha256-identical) printed correctly from Linux `usblp`. A USB wire log
+of the phone showed the job itself was right: the correct endpoint (EP2 OUT on printer
+interface 1), the file starting `UNIRAST`, every transfer accepted, nothing else on the device
+at the same time. The one difference from Linux was the `SET_INTERFACE` request Platen sent after
+claiming the interface, for alternate 0 of an interface that has no other alternate. It resets
+the endpoints' data toggles on the host; the M2070 does not reset its own, takes the job's first
+packet for a repeat and drops it. That packet carries the URF framing, so the printer's
+`PERSONALITY=AUTO` fell back to printing text. A test page with the request skipped printed correctly.
+
+Decision: `HostUsbPrinterAccess` sends `SET_INTERFACE` only when there is something to select:
+the wanted alternate is not 0, or the interface has more than one alternate. This is the rule
+Linux `usblp` follows. It also applies when an IPP-over-USB pipe is recovered after a soft reset. IPP
+over USB on a non-zero alternate, the common case, is unchanged. Android's host now treats a
+claimed interface's descriptor as selected until an alternate is chosen, so transfers work
+without the request. Unit tests on the simulated host cover the single-alternate, multi-alternate
+and recover cases.

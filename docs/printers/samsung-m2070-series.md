@@ -58,6 +58,31 @@ not needed to know the printer takes URF.
   anti-aliasing on the PDF path. Platen's URF output is byte-identical to CUPS 2.4.21's
   `rastertopwg` output except for the deliberate page-count block (ADR 0013).
 
+* **URF over USB from Android works — without `SET_INTERFACE` on the printer interface**
+  (2026-12-20, POCO F1 / LineageOS, Platen debug build with a USB wire log). Platen used to claim
+  interface 1 and then select its alternate 0 with `SET_INTERFACE`, although the interface has no
+  other alternate. Every such job printed as text garbage. The same URF file printed correctly
+  from Linux `usblp`, which sends no `SET_INTERFACE` for a single-alternate interface. With the
+  request skipped, the phone's page printed correctly. Explanation: `SET_INTERFACE` resets the
+  endpoints' data toggles on the host; this firmware evidently does not reset its own, takes the
+  next packet for a repeat, acknowledges and drops it. That packet is the first 512 bytes of the
+  job — `UNIRAST`, the page count and the page header — so the printer never sees the URF
+  framing. Platen now selects an alternate only when the interface has several, or the wanted one
+  is not 0 (`HostUsbPrinterAccess.needsAlternateSelection`).
+* **Why the garbage is text: `PERSONALITY=AUTO` with a PCL symbol set of PC-8.** PJL
+  `INFO VARIABLES` reports `PERSONALITY=AUTO` (choices SMART, QPDL) and `LPARM:PCL SYMSET=PC8`;
+  data the auto-switch does not recognise is printed as plain text in that code page (CP437
+  glyphs). `INQUIRE PERSONALITY` answers `AUTO`, `DINQUIRE LANGUAGE` answers `"?"`.
+* **PJL and the Device ID disagree about languages.** `INFO CONFIG` lists only
+  `LANGUAGES [1 ENUMERATED] QPDL`, while the Device ID's `CMD:` lists `SPL,URF,...`. URF is
+  accepted anyway, so the Device ID is the field to trust for URF; the PJL language list must not
+  veto it.
+* **`GET_DEVICE_ID` does not STALL on Android.** The class request (`0xA1`, request 0, wIndex
+  `interface << 8 | alternate`) returns the full Device ID for both interface 0 and interface 1
+  (125–126 bytes; `STATUS:MPS` in power save, `STATUS:BUSY` while working). The STALL seen on
+  Linux came from a userspace request while `usblp` was bound to the device; why it failed there is
+  not known.
+
 ## Inferred
 
 * The firmware's URF support is the same code path the AirPrint network stack uses; USB and IPP
@@ -89,5 +114,7 @@ not needed to know the printer takes URF.
       driver exposes the same string at
       `/sys/bus/usb/devices/<dev>:1.1/ieee1284_id`; a direct userspace GET_DEVICEID control
       request is STALLed by the firmware (EPIPE), so read it from sysfs instead.
+- [x] URF over USB from Android (2026-12-20): prints once no `SET_INTERFACE` is sent for the
+      single-alternate printer interface; the request made the printer drop the job's first packet
 - [ ] SPL/QPDL backend decision (post-M6): pure-Kotlin QPDL encoder vs shelling out to GPL splix
 - [ ] Duplex orientation test when a duplex-capable URF printer is available
