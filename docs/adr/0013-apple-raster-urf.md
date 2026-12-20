@@ -65,3 +65,27 @@ clipping only bites hand-crafted full-bleed URF files. It also explains the few-
 difference observed between Platen's URF path and CUPS's PDF path: the two take their margins from
 different sources (PPD `*ImageableArea` vs the printer's reported unprintable margins), and they
 need not agree to the millimetre.
+
+## Addendum 2026-12-20: URF over the USB printer interface
+
+The M2070 has no IPP surface, so its only USB route is the classic printer interface — and a
+USB-only printer whose firmware STALLs the `GET_DEVICE_ID` request cannot even be identified.
+Three changes make such printers printable:
+
+* **A URF job on the classic interface is the document plus the UEL end marker**
+  (`UsbJobProtocol` → `UrfUsbSender`): no PJL header, no queries, no job tracking — the
+  completion semantics are the classic "everything the port accepted" ones. The trailer is
+  PJL's `ESC %-12345X`, deliberately: it is the one end-of-job signal every printer that
+  accepts a URF job over this interface also understands, and it is what closes the job on
+  the M2070 (verified on hardware). A URF job on a printer that *does* offer IPP over USB
+  still goes over IPP, where the protocol tracks the job properly.
+* **When nothing usable is reported about page languages, Platen assumes Apple Raster**
+  (`PjlCapabilityMapper`): no Device ID, or one listing only languages Platen cannot produce,
+  yields `image/urf` with `Provenance.ASSUMED`. This is the assumption that most recent printers,
+  USB-only ones included, accept URF over USB; the provenance keeps it visible, and a printer that
+  proves otherwise becomes a documented quirk rather than an unprintable device.
+* **The byte-identical check against the installed CUPS is now a script**
+  (`scripts/urf-oracle-check.sh`): it generates two synthetic pages through Platen's `UrfWriter`,
+  converts the same pixels through the local CUPS, and requires the two URF files to be identical
+  byte for byte (the page-count difference is neutralised, so identity is exact). It was
+  negative-tested: an injected encoder drift is caught.

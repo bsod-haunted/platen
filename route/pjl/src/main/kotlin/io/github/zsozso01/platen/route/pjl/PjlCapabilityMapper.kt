@@ -33,13 +33,24 @@ internal object PjlCapabilityMapper {
         val fromConfig = config.firstOrNull { it.name.startsWith("LANGUAGES") }?.allowed.orEmpty().mapNotNull { PrinterLanguage.fromToken(it) }
         val fromId = deviceId?.languages.orEmpty().toList()
         val languages = (fromConfig + fromId).toSet()
-        val formats = buildList {
+        val reported = buildList {
             if (PrinterLanguage.PDF in languages) add(DocumentFormat.PDF)
             if (PrinterLanguage.POSTSCRIPT in languages) add(DocumentFormat.POSTSCRIPT)
             if (PrinterLanguage.PCL5 in languages || PrinterLanguage.PCLXL in languages) add(DocumentFormat.PCL)
             if (PrinterLanguage.URF in languages) add(DocumentFormat.URF)
         }
-        if (formats.isNotEmpty()) provenance[CapabilityKey.FORMATS] = if (fromConfig.isNotEmpty()) Provenance.REPORTED_PJL else Provenance.DEVICE_ID_HINT
+        // Nothing usable was reported: no Device ID, or one listing only languages Platen cannot
+        // produce. Assume Apple Raster — it is what modern printers, USB-only ones included, accept
+        // on the classic interface (docs/adr/0013), and without this a printer whose firmware STALLs
+        // the Device-ID request could not be printed to at all. The provenance says it was assumed.
+        val formats = reported.ifEmpty { listOf(DocumentFormat.URF) }
+        if (formats.isNotEmpty()) {
+            provenance[CapabilityKey.FORMATS] = when {
+                reported.isEmpty() -> Provenance.ASSUMED
+                fromConfig.isNotEmpty() -> Provenance.REPORTED_PJL
+                else -> Provenance.DEVICE_ID_HINT
+            }
+        }
 
         val duplexOn = "ON" in allowed("DUPLEX").map(String::uppercase)
         val bindings = allowed("BINDING").map { it.uppercase() }

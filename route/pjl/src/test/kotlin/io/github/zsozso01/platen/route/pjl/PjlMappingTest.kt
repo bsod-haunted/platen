@@ -72,11 +72,32 @@ class PjlMappingTest {
     }
 
     @Test
-    fun `no evidence at all gives empty capabilities rather than guesses`() {
+    fun `no evidence at all assumes Apple Raster and nothing else`() {
         val caps = PjlCapabilityMapper.map(null, emptyList(), emptyList())
-        assertTrue(caps.formats.isEmpty())
+        // The one assumption Platen makes: modern printers, USB-only ones included, accept Apple
+        // Raster on the classic interface (docs/adr/0013). Without it, a printer whose firmware
+        // STALLs the Device-ID request could not be printed to at all. Everything else stays
+        // unreported rather than guessed.
+        assertEquals(listOf(DocumentFormat.URF), caps.formats)
+        assertEquals(Provenance.ASSUMED, caps.provenanceOf(CapabilityKey.FORMATS))
         assertTrue(caps.mediaSizes.isEmpty())
         assertTrue(caps.trays.isEmpty())
+    }
+
+    @Test
+    fun `a device id listing only languages Platen cannot produce still assumes Apple Raster`() {
+        val id = Ieee1284DeviceId.parse("MFG:Samsung;CMD:SPL,FWV,PIC;MDL:SPL-only;CLS:PRINTER;")
+        val caps = PjlCapabilityMapper.map(id, emptyList(), emptyList())
+        assertEquals(listOf(DocumentFormat.URF), caps.formats)
+        assertEquals(Provenance.ASSUMED, caps.provenanceOf(CapabilityKey.FORMATS))
+    }
+
+    @Test
+    fun `the M2070's device id yields Apple Raster as a hint`() {
+        val id = Ieee1284DeviceId.parse("MFG:Samsung;CMD:SPL,URF,FWV,PIC,EXT,SPDS;MDL:M2070 Series;CLS:PRINTER;CID:SA_SPLV3_BW;MODE:SCN,SPL3,R000105,SCP;STATUS:BUSY;")
+        val caps = PjlCapabilityMapper.map(id, emptyList(), emptyList())
+        assertEquals(listOf(DocumentFormat.URF), caps.formats)
+        assertEquals(Provenance.DEVICE_ID_HINT, caps.provenanceOf(CapabilityKey.FORMATS))
     }
 
     @Test

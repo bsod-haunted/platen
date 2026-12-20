@@ -4,6 +4,7 @@ import io.github.zsozso01.platen.core.engine.CancelToken
 import io.github.zsozso01.platen.core.engine.JobProtocol
 import io.github.zsozso01.platen.core.engine.JobSubmission
 import io.github.zsozso01.platen.core.engine.PrinterProbe
+import io.github.zsozso01.platen.core.model.DocumentFormat
 import io.github.zsozso01.platen.core.model.JobEvent
 import io.github.zsozso01.platen.core.model.PrintFailure
 import io.github.zsozso01.platen.protocol.ipp.IppHttpException
@@ -120,7 +121,7 @@ public class UsbJobProtocol(
         try {
             when (plan) {
                 is UsbPrinterPlan.IppUsb -> withIpp(plan) { it.submit(submission, cancel, forUsb) }
-                is UsbPrinterPlan.Legacy -> pjl(plan).submit(submission, cancel, forUsb)
+                is UsbPrinterPlan.Legacy -> if (isUrf(submission)) urf(plan).send(submission, cancel, forUsb) else pjl(plan).submit(submission, cancel, forUsb)
             }
         } catch (e: IOException) {
             // Claiming the interfaces failed before anything was sent.
@@ -154,6 +155,24 @@ public class UsbJobProtocol(
         ioFailure = { PrintFailure.UsbProblem(usbMessage(it), it) },
         trace = trace,
     )
+
+    /**
+     * Apple Raster on the classic printer interface: the URF bytes and the UEL end marker, no PJL.
+     * This is the route a USB-only printer whose firmware answers the Device-ID request with a STALL
+     * (or nothing at all) still prints over — see docs/adr/0013.
+     */
+    private fun urf(plan: UsbPrinterPlan.Legacy) = UrfUsbSender(
+        open = {
+            trace("usb: URF job on printer interface ${plan.iface.interfaceNumber}")
+            access.openLegacy(plan)
+        },
+        ioFailure = { PrintFailure.UsbProblem(usbMessage(it), it) },
+        writeChunkBytes = pjlTiming.writeChunkBytes,
+        trace = trace,
+    )
+
+    private fun isUrf(submission: JobSubmission): Boolean =
+        submission.format.mime.equals(DocumentFormat.URF.mime, ignoreCase = true)
 
     private fun deviceIdOf(plan: UsbPrinterPlan.Legacy): String? = synchronized(legacyDeviceId) {
         legacyDeviceId.getOrPut(plan.iface.interfaceNumber) { access.readDeviceId(plan.iface) }

@@ -62,6 +62,11 @@ class UsbHostEndToEndTest {
         return JobSubmission(settings.jobName, DocumentFormat.PDF, file, settings, raster = null)
     }
 
+    private fun urfSubmission(payload: ByteArray): JobSubmission {
+        val file = File.createTempFile("job", ".urf", spool).also { it.writeBytes(payload) }
+        return JobSubmission("Doc", DocumentFormat.URF, file, PrinterJobSettings("Doc"), raster = null)
+    }
+
     private fun run(protocol: UsbJobProtocol, submission: JobSubmission, onEvent: (JobEvent) -> Unit = {}): List<JobEvent> {
         val events = CopyOnWriteArrayList<JobEvent>()
         protocol.submit(submission, CancelToken()) { events += it; onEvent(it) }
@@ -120,5 +125,16 @@ class UsbHostEndToEndTest {
         val failed = assertIs<JobEvent.Failed>(events.last(), "events: $events")
         assertIs<PrintFailure.UsbProblem>(failed.failure)
         assertTrue(events.none { it == JobEvent.Completed })
+    }
+
+    @Test
+    fun `a URF job goes through the host stack on the classic interface`() {
+        val (protocol, host) = protocol(SimulatedUsbPrinterAccess.hpLaserDescriptors(ippUsb = false))
+        // Line-structure bytes (0x0A) in the payload: the URF path must not care about lines at all.
+        val payload = ByteArray(3_000) { (it % 251).toByte() }
+        val events = run(protocol, urfSubmission(payload))
+        assertEquals(JobEvent.Completed, events.last(), "events: $events")
+        assertEquals("pjl", protocol.routeName)
+        assertEquals(host.log.count { it == "claim 0" }, host.releases[0]?.get(), "every claim was released")
     }
 }

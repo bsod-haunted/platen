@@ -59,11 +59,11 @@ module, not touching the rest. Details in [docs/ARCHITECTURE.md](docs/ARCHITECTU
 | ✅ IPP: binary codec, HTTP framing, client (`Get-Printer-Attributes`, `Print-Job`, `Validate-Job`, job status, cancel), typed capability view | tested, fuzzed |
 | ✅ PJL: job headers, queries, status and `INFO VARIABLES` parsing | tested |
 | ✅ PJL route (classic PDF/PostScript/PCL printers): probe, settings the printer lists, job and device status, attention (paper out), cancel; degrades honestly when a printer is silent or write-only | tested against a fake PJL printer |
-| ✅ USB stack: interface planning (IPP over USB, classic), IPP-over-USB connector with pooling and recovery, host rules (claim then alternate setting, one-packet reads, soft reset, Device ID), IPP-first with PJL fallback | tested against a USB simulator that is as unforgiving as the Android API |
+| ✅ USB stack: interface planning (IPP over USB, classic), IPP-over-USB connector with pooling and recovery, host rules (claim then alternate setting, one-packet reads, soft reset, Device ID), IPP-first with PJL fallback, Apple Raster jobs on the classic interface (document + UEL end marker) | tested against a USB simulator that is as unforgiving as the Android API |
 | ✅ PDF backend: a PDF made of page images, so page ranges, reverse, n-up, booklets, margins, manual duplex and photos work on printers that take PDF but no raster format | output checked with poppler and ghostscript |
 | ✅ IEEE 1284 Device ID parsing (USB printers) | tested |
 | ✅ PWG Raster writer and reader (the format driverless inkjets accept) | matches the spec's own samples byte for byte |
-| ✅ Apple Raster (URF) writer and reader (the format AirPrint printers accept) | byte-identical to CUPS's own writer, checked against the installed CUPS |
+| ✅ Apple Raster (URF) writer and reader (the format AirPrint printers accept) | byte-identical to CUPS's own writer, checked by `scripts/urf-oracle-check.sh` |
 | ✅ Layout planner: page ranges, reverse, odd/even, scaling, margins, orientation, pages per sheet, booklet | tested |
 | ✅ Print planner: from what a printer reports, decides per setting whether the printer or Platen does it (PDF pass-through vs raster, duplex, collation, ...) | tested |
 | ✅ Print engine and IPP route: plan, render, send, follow, cancel, report paper-out, manual duplex | tested end to end against a fake printer on a real socket |
