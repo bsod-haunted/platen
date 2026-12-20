@@ -103,6 +103,30 @@ class EndToEndTest {
     }
 
     @Test
+    fun `a printer that only describes itself via urf-supported tokens still yields usable capabilities`() {
+        val caps = protocol(fake(FakePrinterProfile.urfTokensOnly)).probe().capabilities
+        assertTrue(caps.supports(DocumentFormat.URF))
+        // RS300-600 fills the missing printer-resolution-supported...
+        assertEquals(listOf(300, 600), caps.resolutionsDpi)
+        assertEquals(listOf(300, 600), caps.raster!!.resolutionsDpi)
+        // ...PQ3-4-5 the missing print-quality-supported, CP99 the missing copies-supported...
+        assertEquals(setOf(Quality.DRAFT, Quality.NORMAL, Quality.HIGH), caps.qualities)
+        assertEquals(99, caps.maxCopies)
+        // ...and W8/SRGB24 the missing raster colour types.
+        assertEquals(listOf("sgray_8", "srgb_8"), caps.raster!!.colorTypes)
+    }
+
+    @Test
+    fun `explicit IPP attributes win over urf-supported tokens`() {
+        // The inkjet profile reports both urf-supported (RS300, CP1) and the standard attributes
+        // (printer-resolution-supported 300, copies-supported 99): the standard ones must win.
+        val caps = protocol(fake(FakePrinterProfile.inkjetRasterOnly)).probe().capabilities
+        assertEquals(listOf(300), caps.resolutionsDpi)
+        assertEquals(99, caps.maxCopies, "copies-supported wins over the CP1 token")
+        assertEquals(listOf("sgray_8", "srgb_8"), caps.raster!!.colorTypes, "pwg-raster-document-type-supported wins over the colour tokens")
+    }
+
+    @Test
     fun `probing a PDF laser maps duplex, trays and layout features`() {
         val probe = protocol(fake(FakePrinterProfile.laserPdf)).probe()
         val caps = probe.capabilities

@@ -50,6 +50,11 @@ public object IppCapabilityMapper {
         }.toSet()
         reported(CapabilityKey.COLOR, colorModes.isNotEmpty())
 
+        // AirPrint printers describe their URF capabilities as `urf-supported` keywords; decode them
+        // once and use them only to fill gaps the standard IPP attributes leave empty (fill-only-empty:
+        // an explicitly reported attribute always wins over a decoded keyword).
+        val urf = UrfTokens.decode(attrs.urfSupported)
+
         val qualities = attrs.qualitiesSupported.mapNotNull {
             when (it) {
                 3 -> Quality.DRAFT
@@ -57,10 +62,10 @@ public object IppCapabilityMapper {
                 5 -> Quality.HIGH
                 else -> null
             }
-        }.toSet()
+        }.toSet().ifEmpty { urf.qualities }
         reported(CapabilityKey.QUALITY, qualities.isNotEmpty())
 
-        val resolutions = attrs.resolutionsSupported.mapNotNull(IppResolution::dpiOrNull).distinct().sorted()
+        val resolutions = attrs.resolutionsSupported.mapNotNull(IppResolution::dpiOrNull).distinct().sorted().ifEmpty { urf.resolutionsDpi }
         reported(CapabilityKey.RESOLUTION, resolutions.isNotEmpty())
 
         val sizes = mediaSizes(attrs)
@@ -104,11 +109,12 @@ public object IppCapabilityMapper {
         reported(CapabilityKey.MARGINS, margins != null)
 
         // The raster profile describes the raster capabilities of the printer, whichever raster format it
-        // takes: PWG Raster and Apple Raster share the `pwg-raster-document-*` attribute family.
+        // takes: PWG Raster and Apple Raster share the `pwg-raster-document-*` attribute family, and a
+        // URF-only printer describes the same facts through its `urf-supported` keywords instead.
         val raster = if (formats.any { it.mime.equals(IppFormats.PWG_RASTER, ignoreCase = true) || it.mime.equals(IppFormats.URF, ignoreCase = true) }) {
             RasterProfile(
-                colorTypes = attrs.pwgRasterTypes,
-                resolutionsDpi = attrs.pwgRasterResolutions.mapNotNull(IppResolution::dpiOrNull).distinct().sorted(),
+                colorTypes = attrs.pwgRasterTypes.ifEmpty { urf.colorTypes },
+                resolutionsDpi = attrs.pwgRasterResolutions.mapNotNull(IppResolution::dpiOrNull).distinct().sorted().ifEmpty { urf.resolutionsDpi },
                 sheetBack = attrs.pwgRasterSheetBack,
             )
         } else {
@@ -127,7 +133,7 @@ public object IppCapabilityMapper {
             trays = trays,
             mediaTypes = attrs.mediaTypesSupported.map(::MediaType),
             outputBins = attrs.outputBinsSupported,
-            maxCopies = attrs.copiesSupported?.upper,
+            maxCopies = attrs.copiesSupported?.upper ?: urf.maxCopies,
             supportsPageRanges = attrs.pageRangesSupported == true,
             numberUp = numberUp,
             printerScaling = scaling,
