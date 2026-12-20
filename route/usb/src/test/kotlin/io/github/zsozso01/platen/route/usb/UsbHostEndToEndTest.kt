@@ -74,7 +74,7 @@ class UsbHostEndToEndTest {
         val payload = ByteArray(3_000) { (it % 251).toByte() }
         val events = run(protocol, submission(payload, PrinterJobSettings("Doc", copies = 2, sides = Sides.TWO_SIDED_LONG_EDGE)))
 
-        assertEquals(JobEvent.Completed, events.last(), "events: $events")
+        assertIs<JobEvent.Completed>(events.last(), "events: $events")
         assertEquals("ipp-usb", protocol.routeName)
         val job = ipp.jobs.single()
         assertContentEquals(payload, job.document)
@@ -93,7 +93,7 @@ class UsbHostEndToEndTest {
         assertEquals("Fake LaserJet", probe.makeAndModel)
 
         val events = run(protocol, submission(payload, PrinterJobSettings("Doc", copies = 2)))
-        assertEquals(JobEvent.Completed, events.last(), "events: $events")
+        assertIs<JobEvent.Completed>(events.last(), "events: $events")
         val job = pjl.jobs.single()
         assertContentEquals(payload, job.data)
         assertEquals("2", job.setting("QTY"))
@@ -107,7 +107,7 @@ class UsbHostEndToEndTest {
         assertEquals("Fake LaserJet", protocol.probe().makeAndModel)
         assertEquals("pjl", protocol.routeName)
         val events = run(protocol, submission(ByteArray(500)))
-        assertEquals(JobEvent.Completed, events.last(), "events: $events")
+        assertIs<JobEvent.Completed>(events.last(), "events: $events")
         assertEquals(1, pjl.jobs.size)
         assertTrue(ipp.jobs.isEmpty())
     }
@@ -119,6 +119,6 @@ class UsbHostEndToEndTest {
         val events = run(protocol, submission(ByteArray(20_000))) { if (it is JobEvent.Sending && it.bytesSent > 0) host.detach() }
         val failed = assertIs<JobEvent.Failed>(events.last(), "events: $events")
         assertIs<PrintFailure.UsbProblem>(failed.failure)
-        assertTrue(events.none { it == JobEvent.Completed })
+        assertTrue(events.none { it is JobEvent.Completed })
     }
 }

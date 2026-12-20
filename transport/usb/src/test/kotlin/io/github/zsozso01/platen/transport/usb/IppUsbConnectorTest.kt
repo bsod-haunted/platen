@@ -26,6 +26,7 @@ import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -190,7 +191,7 @@ class IppUsbConnectorTest {
         val file = File.createTempFile("job", ".pdf").apply { writeBytes("%PDF-1.7 hello over usb".toByteArray()); deleteOnExit() }
         val events = mutableListOf<JobEvent>()
         protocol.submit(JobSubmission("usb job", DocumentFormat.PDF, file, PrinterJobSettings("usb job", copies = 2), null), CancelToken()) { events += it }
-        assertEquals(JobEvent.Completed, events.last())
+        assertIs<JobEvent.Completed>(events.last())
         val job = printer.jobs.single()
         assertEquals("%PDF-1.7 hello over usb", String(job.document))
         assertEquals(2, job.jobAttributes.first { it.name == "copies" }.int())

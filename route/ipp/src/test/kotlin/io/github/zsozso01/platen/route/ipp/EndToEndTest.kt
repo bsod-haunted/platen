@@ -147,7 +147,7 @@ class EndToEndTest {
         val printer = fake(FakePrinterProfile.inkjetRasterOnly)
         val events = run(PrintRequest(protocol(printer), SyntheticDocument.a4Pages(2, asPdf = false), PrintSettings(color = ColorMode.COLOR), jobName = "Report"))
 
-        assertEquals(JobEvent.Completed, events.last())
+        assertEquals(JobEvent.Completed.CONFIRMED, events.last())
         assertTrue(events.any { it is JobEvent.Sending }, "upload progress was reported")
         assertTrue(events.any { it is JobEvent.Accepted })
         val job = printer.jobs.single()
@@ -196,7 +196,7 @@ class EndToEndTest {
     fun `printing a PDF to a PDF laser sends the original bytes and the printer's own settings`() {
         val printer = fake(FakePrinterProfile.laserPdf)
         val events = run(PrintRequest(protocol(printer), SyntheticDocument.a4Pages(3), PrintSettings(copies = 2, sides = Sides.TWO_SIDED_LONG_EDGE)))
-        assertEquals(JobEvent.Completed, events.last())
+        assertIs<JobEvent.Completed>(events.last())
         val job = printer.jobs.single()
         assertEquals("application/pdf", job.documentFormat)
         assertContentEquals("%PDF-1.7".toByteArray(), job.document)
@@ -209,7 +209,7 @@ class EndToEndTest {
         val printer = fake(FakePrinterProfile.inkjetRasterOnly)
         var reloads = 0
         val events = run(PrintRequest(protocol(printer), SyntheticDocument.a4Pages(4, asPdf = false), PrintSettings(sides = Sides.TWO_SIDED_LONG_EDGE, color = ColorMode.MONOCHROME), awaitReload = { reloads++; true }))
-        assertEquals(JobEvent.Completed, events.last())
+        assertIs<JobEvent.Completed>(events.last())
         assertEquals(1, reloads)
         assertEquals(1, events.count { it == JobEvent.NeedsReload })
         assertEquals(2, printer.jobs.size)
@@ -243,7 +243,7 @@ class EndToEndTest {
         val printer = fake(FakePrinterProfile.laserPdf)
         printer.behavior.rejectAttribute = "print-quality"
         val events = run(PrintRequest(protocol(printer), SyntheticDocument.a4Pages(1), PrintSettings(quality = Quality.HIGH)))
-        assertEquals(JobEvent.Completed, events.last())
+        assertIs<JobEvent.Completed>(events.last())
         assertEquals(null, attr(printer.jobs.single(), "print-quality"))
         assertEquals(2, printer.requests.count { it.code == IppOperation.PRINT_JOB })
     }
@@ -309,7 +309,7 @@ class EndToEndTest {
         val attention = events.filterIsInstance<JobEvent.Attention>()
         assertTrue(attention.isNotEmpty(), "paper-out must be surfaced")
         assertEquals(PrinterIssue.Kind.PAPER_OUT, attention.first().issues.first().kind)
-        assertEquals(JobEvent.Completed, events.last())
+        assertIs<JobEvent.Completed>(events.last())
     }
 
     @Test

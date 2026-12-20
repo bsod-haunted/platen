@@ -155,7 +155,7 @@ public class IppJobProtocol(
             } catch (e: IppOperationException) {
                 // Some printers forget finished jobs quickly: "not found" after we saw it run means it ended.
                 if (e.status == IppStatus.CLIENT_ERROR_NOT_FOUND && lastState != null && lastState != IppJobState.PENDING) {
-                    listener(JobEvent.Completed)
+                    listener(JobEvent.Completed.SENT) // gone, not reported finished
                     return
                 }
                 listener(JobEvent.Failed(failureOf(e, null)))
@@ -165,7 +165,7 @@ public class IppJobProtocol(
             polls++
             when (status.state) {
                 IppJobState.COMPLETED -> {
-                    listener(JobEvent.Completed)
+                    listener(JobEvent.Completed.CONFIRMED)
                     return
                 }
                 IppJobState.CANCELED -> {
