@@ -4,6 +4,7 @@ import io.github.zsozso01.platen.core.engine.CancelToken
 import io.github.zsozso01.platen.core.engine.JobProtocol
 import io.github.zsozso01.platen.core.engine.JobSubmission
 import io.github.zsozso01.platen.core.engine.PrinterProbe
+import io.github.zsozso01.platen.core.model.DocumentFormat
 import io.github.zsozso01.platen.core.model.JobEvent
 import io.github.zsozso01.platen.core.model.PrintFailure
 import io.github.zsozso01.platen.protocol.ipp.IppHttpException
@@ -109,7 +110,7 @@ public class UsbJobProtocol(
                 return
             }
             try {
-                probe()
+                if (isUrf(submission)) chooseForUrf() else probe()
             } catch (e: IOException) {
                 listener(JobEvent.Failed(PrintFailure.UsbProblem("The printer did not answer over USB: ${e.message}", e)))
                 return
@@ -120,12 +121,40 @@ public class UsbJobProtocol(
         try {
             when (plan) {
                 is UsbPrinterPlan.IppUsb -> withIpp(plan) { it.submit(submission, cancel, forUsb) }
-                is UsbPrinterPlan.Legacy -> pjl(plan).submit(submission, cancel, forUsb)
+                is UsbPrinterPlan.Legacy -> if (isUrf(submission)) urf(plan).send(submission, cancel, forUsb) else pjl(plan).submit(submission, cancel, forUsb)
             }
         } catch (e: IOException) {
             // Claiming the interfaces failed before anything was sent.
             listener(JobEvent.Failed(PrintFailure.UsbProblem(usbMessage(e), e)))
         }
+    }
+
+    /**
+     * Picks the route for an Apple Raster job when nothing was probed yet. IPP over USB is probed as usual;
+     * the classic interface is taken as it is, without the PJL probe: a printer that takes URF there need
+     * not understand PJL, and the probe's queries arriving right before the raster can garble the job.
+     */
+    @Throws(IOException::class)
+    private fun chooseForUrf() {
+        val failures = mutableListOf<String>()
+        var lastCause: IOException? = null
+        for (plan in plans) {
+            when (plan) {
+                is UsbPrinterPlan.IppUsb -> try {
+                    retryWhileBusy { withIpp(plan) { it.probe() } }
+                } catch (e: IOException) {
+                    trace("usb: ${describe(plan)} failed: ${e.message}")
+                    failures += "${describe(plan)}: ${e.message ?: e.javaClass.simpleName}"
+                    lastCause = e
+                    continue
+                }
+                is UsbPrinterPlan.Legacy -> Unit
+            }
+            chosen = plan
+            trace("usb: using ${describe(plan)} for the URF job, without a probe on the classic interface")
+            return
+        }
+        throw IOException(failures.joinToString("; "), lastCause)
     }
 
     // --- the two routes -----------------------------------------------------------------------------
@@ -154,6 +183,25 @@ public class UsbJobProtocol(
         ioFailure = { PrintFailure.UsbProblem(usbMessage(it), it) },
         trace = trace,
     )
+
+    /**
+     * Apple Raster on the classic printer interface: the URF bytes and the UEL end marker, no PJL.
+     * This is the route a USB-only printer whose firmware answers the Device-ID request with a STALL
+     * (or nothing at all) still prints over — see docs/adr/0013.
+     */
+    private fun urf(plan: UsbPrinterPlan.Legacy) = UrfUsbSender(
+        open = {
+            trace("usb: URF job on printer interface ${plan.iface.interfaceNumber}")
+            access.openLegacy(plan)
+        },
+        ioFailure = { PrintFailure.UsbProblem(usbMessage(it), it) },
+        writeChunkBytes = pjlTiming.writeChunkBytes,
+        trace = trace,
+        softReset = { access.softResetLegacy(plan) },
+    )
+
+    private fun isUrf(submission: JobSubmission): Boolean =
+        submission.format.mime.equals(DocumentFormat.URF.mime, ignoreCase = true)
 
     private fun deviceIdOf(plan: UsbPrinterPlan.Legacy): String? = synchronized(legacyDeviceId) {
         legacyDeviceId.getOrPut(plan.iface.interfaceNumber) { access.readDeviceId(plan.iface) }

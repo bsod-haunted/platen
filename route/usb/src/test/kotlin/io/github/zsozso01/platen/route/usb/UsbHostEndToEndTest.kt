@@ -62,6 +62,11 @@ class UsbHostEndToEndTest {
         return JobSubmission(settings.jobName, DocumentFormat.PDF, file, settings, raster = null)
     }
 
+    private fun urfSubmission(payload: ByteArray): JobSubmission {
+        val file = File.createTempFile("job", ".urf", spool).also { it.writeBytes(payload) }
+        return JobSubmission("Doc", DocumentFormat.URF, file, PrinterJobSettings("Doc"), raster = null)
+    }
+
     private fun run(protocol: UsbJobProtocol, submission: JobSubmission, onEvent: (JobEvent) -> Unit = {}): List<JobEvent> {
         val events = CopyOnWriteArrayList<JobEvent>()
         protocol.submit(submission, CancelToken()) { events += it; onEvent(it) }
@@ -120,5 +125,39 @@ class UsbHostEndToEndTest {
         val failed = assertIs<JobEvent.Failed>(events.last(), "events: $events")
         assertIs<PrintFailure.UsbProblem>(failed.failure)
         assertTrue(events.none { it is JobEvent.Completed })
+    }
+
+    @Test
+    fun `a URF job goes through the host stack on the classic interface`() {
+        val (protocol, host) = protocol(SimulatedUsbPrinterAccess.hpLaserDescriptors(ippUsb = false))
+        // Line-structure bytes (0x0A) in the payload: the URF path must not care about lines at all.
+        val payload = ByteArray(3_000) { (it % 251).toByte() }
+        val events = run(protocol, urfSubmission(payload))
+        assertIs<JobEvent.Completed>(events.last(), "events: $events")
+        assertEquals("pjl", protocol.routeName)
+        assertEquals(host.log.count { it == "claim 0" }, host.releases[0]?.get(), "every claim was released")
+        assertEquals(0, host.softResets.get(), "a job that went out whole needs no reset")
+        assertEquals(1, host.log.count { it == "claim 0" }, "no probe claimed the interface before the job: ${host.log}")
+        assertTrue(host.log.none { it.startsWith("control 0xa1") }, "no Device-ID request either: ${host.log}")
+    }
+
+    @Test
+    fun `a cancelled URF job is soft-reset and closed on a fresh claim of the classic interface`() {
+        val (protocol, host) = protocol(SimulatedUsbPrinterAccess.hpLaserDescriptors(ippUsb = false))
+        val cancel = CancelToken()
+        val events = CopyOnWriteArrayList<JobEvent>()
+        protocol.submit(urfSubmission(ByteArray(20_000) { (it % 251).toByte() }), cancel) { event ->
+            events += event
+            if (event is JobEvent.Sending && event.bytesSent > 0) cancel.cancel()
+        }
+
+        assertEquals(JobEvent.Canceled, events.last(), "events: $events")
+        assertEquals(1, host.softResets.get(), "the printer was told to drop the partial job")
+        val claims = host.log.withIndex().filter { it.value == "claim 0" }.map { it.index }
+        assertTrue(claims.size >= 2, "the job's claim and a fresh one: ${host.log}")
+        val reset = host.log.indexOfFirst { it == "control 0x23 req 2 idx 0" }
+        assertTrue(reset > claims.last(), "the reset goes out on the fresh claim: ${host.log}")
+        assertTrue(reset < host.log.lastIndexOf("release 0"), "before that claim is released: ${host.log}")
+        assertEquals(host.log.count { it == "claim 0" }, host.releases[0]?.get(), "every claim was released")
     }
 }

@@ -75,7 +75,14 @@ internal class AndroidUsbHost(device: UsbDevice, private val connection: UsbDevi
 
     private fun find(info: UsbInterfaceInfo): UsbInterface? = known[Key(info.configurationIndex, info.interfaceNumber, info.alternateSetting)]
 
-    override fun claimInterface(iface: UsbInterfaceInfo): Boolean = find(iface)?.let { connection.claimInterface(it, true) } ?: false
+    override fun claimInterface(iface: UsbInterfaceInfo): Boolean {
+        val target = find(iface)
+        val r = target?.let { connection.claimInterface(it, true) } ?: false
+        // Transfers address the claimed descriptor's endpoints until an alternate setting is selected: an
+        // interface whose only alternate is 0 is never sent SET_INTERFACE (see HostUsbPrinterAccess).
+        if (r) selected[iface.interfaceNumber] = target
+        return r
+    }
 
     override fun releaseInterface(iface: UsbInterfaceInfo): Boolean {
         selected.remove(iface.interfaceNumber)

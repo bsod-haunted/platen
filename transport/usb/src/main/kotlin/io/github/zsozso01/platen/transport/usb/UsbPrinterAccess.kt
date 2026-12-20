@@ -28,4 +28,12 @@ public interface UsbPrinterAccess : Closeable {
 
     /** The printer's IEEE 1284 Device ID from the class request `GET_DEVICE_ID`, or null if it cannot be read. Never throws. */
     public fun readDeviceId(iface: UsbInterfaceInfo): String?
+
+    /**
+     * Sends the printer class request `SOFT_RESET` for the classic interface of [plan]: the printer drops
+     * what it has received of the current job and flushes its buffers. Used after a job was cut off half
+     * way, while the interface is claimed again. Best effort: returns false if the request could not be
+     * sent or the platform cannot send it. Never throws.
+     */
+    public fun softResetLegacy(plan: UsbPrinterPlan.Legacy): Boolean = false
 }

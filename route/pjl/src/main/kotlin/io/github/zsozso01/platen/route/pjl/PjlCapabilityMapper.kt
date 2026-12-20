@@ -10,6 +10,7 @@ import io.github.zsozso01.platen.core.model.Orientation
 import io.github.zsozso01.platen.core.model.PrinterCapabilities
 import io.github.zsozso01.platen.core.model.Provenance
 import io.github.zsozso01.platen.core.model.Quality
+import io.github.zsozso01.platen.core.model.RasterProfile
 import io.github.zsozso01.platen.core.model.Sides
 import io.github.zsozso01.platen.protocol.ieee1284.Ieee1284DeviceId
 import io.github.zsozso01.platen.protocol.ieee1284.PrinterLanguage
@@ -33,12 +34,21 @@ internal object PjlCapabilityMapper {
         val fromConfig = config.firstOrNull { it.name.startsWith("LANGUAGES") }?.allowed.orEmpty().mapNotNull { PrinterLanguage.fromToken(it) }
         val fromId = deviceId?.languages.orEmpty().toList()
         val languages = (fromConfig + fromId).toSet()
-        val formats = buildList {
+        val reported = buildList {
             if (PrinterLanguage.PDF in languages) add(DocumentFormat.PDF)
             if (PrinterLanguage.POSTSCRIPT in languages) add(DocumentFormat.POSTSCRIPT)
             if (PrinterLanguage.PCL5 in languages || PrinterLanguage.PCLXL in languages) add(DocumentFormat.PCL)
+            if (PrinterLanguage.URF in languages) add(DocumentFormat.URF)
         }
-        if (formats.isNotEmpty()) provenance[CapabilityKey.FORMATS] = if (fromConfig.isNotEmpty()) Provenance.REPORTED_PJL else Provenance.DEVICE_ID_HINT
+        // Detect, don't assume: a printer that names no language Platen can produce, or names none at all
+        // (the Device-ID request STALLs, returns nothing, or carries no command set, and PJL lists none),
+        // gets no formats, and planning fails with its clear "accepts none of the formats" message.
+        val formats = reported
+        when {
+            formats.isEmpty() -> Unit
+            fromConfig.isNotEmpty() -> provenance[CapabilityKey.FORMATS] = Provenance.REPORTED_PJL
+            else -> provenance[CapabilityKey.FORMATS] = Provenance.DEVICE_ID_HINT
+        }
 
         val duplexOn = "ON" in allowed("DUPLEX").map(String::uppercase)
         val bindings = allowed("BINDING").map { it.uppercase() }
@@ -67,12 +77,55 @@ internal object PjlCapabilityMapper {
         if (resolutions.isNotEmpty()) provenance[CapabilityKey.RESOLUTION] = Provenance.REPORTED_PJL
 
         val renderModes = allowed("RENDERMODE").map { it.uppercase() }
-        val colors = when {
+        // A Device ID may carry the printer's Apple Raster tokens (`URF:W8,SRGB24,RS600,...`).
+        val urfHint = UrfHint.of(deviceId)
+        var colors = when {
             "COLOR" in renderModes -> setOf(ColorMode.AUTO, ColorMode.COLOR, ColorMode.MONOCHROME)
             renderModes.isNotEmpty() -> setOf(ColorMode.MONOCHROME)
             else -> setOf(ColorMode.AUTO)
         }
         if (renderModes.isNotEmpty()) provenance[CapabilityKey.COLOR] = Provenance.REPORTED_PJL
+
+        // Apple Raster: what to rasterise to, for a printer that did report URF. Without a raster profile the
+        // planner would send 24-bit sRGB at 300 dpi, which a black-and-white printer receives as garbage. When
+        // the printer says nothing about colour or resolution, the defaults are grey (W8, the URF baseline every
+        // URF printer must take) at 600 dpi, marked ASSUMED; docs/adr/0013 and docs/printers record the evidence.
+        // Only when URF is what every raster job goes out as: a printer that also takes PDF is given no
+        // black-and-white assumption it never made.
+        var raster: RasterProfile? = null
+        if (DocumentFormat.URF in formats && DocumentFormat.PDF !in formats) {
+            val colorReported = renderModes.isNotEmpty() || urfHint.colorTypes.isNotEmpty()
+            val colorTypes = when {
+                urfHint.colorTypes.isNotEmpty() -> urfHint.colorTypes
+                "COLOR" in renderModes -> listOf("sgray_8", "srgb_8")
+                else -> listOf("sgray_8")
+            }
+            when {
+                !colorReported -> {
+                    colors = setOf(ColorMode.MONOCHROME)
+                    provenance[CapabilityKey.COLOR] = Provenance.ASSUMED
+                }
+                renderModes.isEmpty() -> {
+                    colors = if ("srgb_8" in colorTypes) setOf(ColorMode.AUTO, ColorMode.COLOR, ColorMode.MONOCHROME) else setOf(ColorMode.MONOCHROME)
+                    provenance[CapabilityKey.COLOR] = Provenance.DEVICE_ID_HINT
+                }
+            }
+            val rasterDpi = when {
+                urfHint.resolutionsDpi.isNotEmpty() -> urfHint.resolutionsDpi
+                resolutions.isNotEmpty() -> resolutions
+                else -> listOf(ASSUMED_URF_DPI)
+            }
+            when {
+                urfHint.resolutionsDpi.isNotEmpty() -> provenance[CapabilityKey.RESOLUTION] = Provenance.DEVICE_ID_HINT
+                resolutions.isEmpty() -> provenance[CapabilityKey.RESOLUTION] = Provenance.ASSUMED
+            }
+            provenance[CapabilityKey.RASTER] = when {
+                urfHint.isPresent -> Provenance.DEVICE_ID_HINT
+                renderModes.isNotEmpty() || resolutions.isNotEmpty() -> Provenance.REPORTED_PJL
+                else -> Provenance.ASSUMED
+            }
+            raster = RasterProfile(colorTypes = colorTypes, resolutionsDpi = rasterDpi)
+        }
 
         // ECONOMODE is the only quality-like control PJL offers; draft maps onto it.
         val qualities = if (allowed("ECONOMODE").isNotEmpty()) setOf(Quality.NORMAL, Quality.DRAFT) else emptySet()
@@ -94,7 +147,36 @@ internal object PjlCapabilityMapper {
             supportsPageRanges = false,
             orientations = setOf(Orientation.PORTRAIT, Orientation.LANDSCAPE),
             unprintableMargins = ASSUMED_MARGINS,
+            raster = raster,
             provenance = provenance,
         )
+    }
+
+    /** The Apple Raster resolution assumed for a URF printer that reports none (docs/adr/0013). */
+    private const val ASSUMED_URF_DPI = 600
+
+    /**
+     * The `URF:` field some printers put in their Device ID, the same token list IPP calls `urf-supported`.
+     * Only the colour types and resolutions are read (`W8`/`SRGB24`, `RS300-600`); the rest is left alone.
+     */
+    private class UrfHint(val isPresent: Boolean, val colorTypes: List<String>, val resolutionsDpi: List<Int>) {
+        companion object {
+            fun of(deviceId: Ieee1284DeviceId?): UrfHint {
+                val field = deviceId?.fields?.get("URF") ?: return UrfHint(false, emptyList(), emptyList())
+                val tokens = field.split(',').map { it.trim().uppercase() }.filter(String::isNotEmpty)
+                val colorTypes = buildSet {
+                    for (t in tokens) {
+                        if (t.matches(Regex("^(DEV)?W\\d.*"))) add("sgray_8")
+                        if (t.contains("RGB")) add("srgb_8")
+                    }
+                }.sorted()
+                val dpi = tokens.filter { it.startsWith("RS") }
+                    .flatMap { it.removePrefix("RS").split('-') }
+                    .mapNotNull { v -> v.trim().toIntOrNull()?.takeIf { it in 1..9600 } }
+                    .distinct()
+                    .sorted()
+                return UrfHint(true, colorTypes, dpi)
+            }
+        }
     }
 }

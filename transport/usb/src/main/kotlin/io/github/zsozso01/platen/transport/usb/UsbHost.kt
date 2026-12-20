@@ -36,7 +36,11 @@ public interface UsbHostConnection : Closeable {
 
     public fun releaseInterface(iface: UsbInterfaceInfo): Boolean
 
-    /** Selects the alternate setting [iface] describes. The interface must be claimed. */
+    /**
+     * Selects the alternate setting [iface] describes (`SET_INTERFACE`). The interface must be claimed.
+     * Not called for an interface whose only alternate is 0: after [claimInterface], transfers must
+     * already work on the claimed descriptor's endpoints.
+     */
     public fun selectAlternateSetting(iface: UsbInterfaceInfo): Boolean
 }
 
@@ -45,7 +49,8 @@ public interface UsbHostConnection : Closeable {
  * Android stack force on a host:
  *
  *  * an interface is claimed first, then its alternate setting is selected (each alternate is a separate
- *    descriptor, and IPP over USB is often not alternate 0);
+ *    descriptor, and IPP over USB is often not alternate 0) — but only when there is a choice to make: an
+ *    interface whose only alternate is 0 gets no `SET_INTERFACE` (see [needsAlternateSelection]);
  *  * reads are one packet at a time with short timeouts, so a timeout can never swallow data;
  *  * a write that fails or stalls is an error, because the platform loses how much of it went through;
  *  * an exchange cut short is repaired with a drain and the class `SOFT_RESET` request;
@@ -103,9 +108,20 @@ public class HostUsbPrinterAccess(
         return null
     }
 
+    override fun softResetLegacy(plan: UsbPrinterPlan.Legacy): Boolean = !detached && sendSoftReset(plan.iface)
+
     override fun close() {
         detached = true
         runCatching(usb::close)
+    }
+
+    /** The printer class `SOFT_RESET` for [iface], in each request type printers are known to want. */
+    private fun sendSoftReset(iface: UsbInterfaceInfo): Boolean {
+        for (type in SOFT_RESET_TYPES) {
+            val r = runCatching { usb.controlTransfer(type, REQUEST_SOFT_RESET, 0, iface.interfaceNumber, null, 0, 0, CONTROL_TIMEOUT) }.getOrDefault(-1)
+            if (r >= 0) return true
+        }
+        return false
     }
 
     // --- claiming ---------------------------------------------------------------------------------
@@ -115,12 +131,24 @@ public class HostUsbPrinterAccess(
         if (!usb.claimInterface(iface)) {
             throw IOException("Could not claim USB interface ${iface.interfaceNumber}; another app or the system may be using the printer")
         }
-        if (!usb.selectAlternateSetting(iface)) {
+        if (needsAlternateSelection(iface) && !usb.selectAlternateSetting(iface)) {
             runCatching { usb.releaseInterface(iface) }
             throw IOException("Could not select alternate setting ${iface.alternateSetting} of USB interface ${iface.interfaceNumber}")
         }
         return Claimed(iface)
     }
+
+    /**
+     * Whether [iface] needs a `SET_INTERFACE` after it is claimed: only if it is not alternate 0 or the
+     * interface has other alternates. Linux usblp follows the same rule. `SET_INTERFACE` resets the data
+     * toggles of the interface's endpoints, and some printers reset only the host side of that: such a
+     * printer takes the next packet for a repeat, acknowledges it and drops it. That packet is the start
+     * of the job, with its page-language header, so the rest is printed as text. The hardware evidence
+     * is in docs/printers and docs/adr/0013.
+     */
+    internal fun needsAlternateSelection(iface: UsbInterfaceInfo): Boolean =
+        iface.alternateSetting != 0 ||
+            device.interfaces.count { it.configurationIndex == iface.configurationIndex && it.interfaceNumber == iface.interfaceNumber } > 1
 
     private inner class Claimed(val iface: UsbInterfaceInfo) {
         val out: UsbEndpointInfo? get() = iface.bulkOut
@@ -185,13 +213,7 @@ public class HostUsbPrinterAccess(
         override fun close() = release()
 
         /** The printer class `SOFT_RESET`: tells the printer to drop what it is doing and flush its buffers. */
-        fun softReset(): Boolean {
-            for (type in SOFT_RESET_TYPES) {
-                val r = runCatching { usb.controlTransfer(type, REQUEST_SOFT_RESET, 0, claim.iface.interfaceNumber, null, 0, 0, CONTROL_TIMEOUT) }.getOrDefault(-1)
-                if (r >= 0) return true
-            }
-            return false
-        }
+        fun softReset(): Boolean = sendSoftReset(claim.iface)
 
         /** Reads and discards until the printer has nothing more to say. */
         fun drain() {
@@ -211,8 +233,9 @@ public class HostUsbPrinterAccess(
             drain()
             softReset()
             drain()
-            // A reset can drop the alternate setting on some printers; selecting it again is harmless.
-            usb.selectAlternateSetting(claim.iface)
+            // A reset can drop the alternate setting on some printers; selecting it again is harmless
+            // where there is one to select. A single alternate 0 cannot be dropped, so it is left alone.
+            if (needsAlternateSelection(claim.iface)) usb.selectAlternateSetting(claim.iface)
             true
         } catch (e: IOException) {
             false
