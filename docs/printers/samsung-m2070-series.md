@@ -20,6 +20,18 @@ to the network variant. Apple's public AirPrint compatibility list is model-leve
 per-device source (margins included) is the printer's own IPP `media-col-database`, which this
 transport cannot provide.
 
+The captured IEEE-1284 device-ID string (read from the kernel's `usblp` sysfs attribute, since the
+firmware STALLs a direct userspace GET_DEVICEID control request) is:
+
+```
+MFG:Samsung;CMD:SPL,URF,FWV,PIC,EXT,SPDS;MDL:M2070 Series;CLS:PRINTER;CID:SA_SPLV3_BW;MODE:SCN,SPL3,R000105,SCP;STATUS:BUSY;
+```
+
+The `CMD:` field advertises `URF` next to `SPL` — the firmware claims URF as a supported language
+over USB, matching the observed behaviour (raw URF bytes on the printer-class stream print). This
+is the string a Mac's IOKit/profile lookup would match on; Apple's public compatibility list is
+not needed to know the printer takes URF.
+
 ## Verified
 
 * **The firmware accepts Apple Raster (URF) directly over the USB printer-class interface.**
@@ -69,8 +81,13 @@ transport cannot provide.
 - [x] ImageableArea clipping behaviour documented (2026-12-19)
 - [x] EOJ marker identified: PJL UEL `ESC %-12345X` (2026-12-19)
 - [x] USB discovery mechanism documented: IEEE-1284 device-ID string, no IPP surface (2026-12-20)
-- [ ] Capture the M2070's IEEE-1284 device-ID string when the printer is re-attached: does the
-      firmware advertise `CMD:` tokens (e.g. `URF`) over USB the way an HP advertises
-      `CMD:SPL,URF,...`? That string is what a Mac's profile lookup would match on.
+- [x] IEEE-1284 device-ID string captured (2026-12-20): the firmware advertises URF —
+      `MFG:Samsung;CMD:SPL,URF,FWV,PIC,EXT,SPDS;MDL:M2070 Series;CLS:PRINTER;CID:SA_SPLV3_BW;`
+      `MODE:SCN,SPL3,R000105,SCP;STATUS:BUSY;`. The `CMD:` field lists `URF` alongside `SPL`,
+      so the advertisement matches the observed behaviour (URF accepted on the raw printer-class
+      stream). A Mac's IOKit/profile lookup would match on this string. Note: the kernel's `usblp`
+      driver exposes the same string at
+      `/sys/bus/usb/devices/<dev>:1.1/ieee1284_id`; a direct userspace GET_DEVICEID control
+      request is STALLed by the firmware (EPIPE), so read it from sysfs instead.
 - [ ] SPL/QPDL backend decision (post-M6): pure-Kotlin QPDL encoder vs shelling out to GPL splix
 - [ ] Duplex orientation test when a duplex-capable URF printer is available
