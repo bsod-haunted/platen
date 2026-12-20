@@ -19,7 +19,7 @@ settings, then UX.
 
 ## After M6 (not promised, in rough order)
 
-* More page languages: Apple Raster (URF), PCLm, PostScript, PCL 5, PCL XL
+* More page languages: PCLm, PostScript, PCL 5, PCL XL (Apple Raster (URF) landed early — see [ADR 0013](adr/0013-apple-raster-urf.md))
 * More job protocols and transports: raw TCP 9100 + PJL, LPD, IPPS with trust-on-first-use certificates
 * Wi-Fi Direct onboarding
 * A small data-driven quirks table for printers that are known to misbehave

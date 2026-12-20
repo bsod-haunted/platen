@@ -83,6 +83,38 @@ class FakePrinterProfile(
             integers("marker-levels", listOf(90, 50))
         }
 
+        /** An AirPrint-style printer: Apple Raster only, no PWG Raster. */
+        val urfOnly = FakePrinterProfile(
+            name = "Fake AirPrint URF",
+            documentFormats = listOf("image/urf", "application/octet-stream"),
+            sides = listOf("one-sided"),
+        ) {
+            keywords("print-color-mode-supported", listOf("auto", "monochrome", "color"))
+            keyword("print-color-mode-default", "color")
+            enums("print-quality-supported", listOf(3, 4, 5))
+            enum("print-quality-default", 4)
+            add("printer-resolution-supported", IppResolution(300, 300, dpi))
+            add("copies-supported", IppRange(1, 99))
+            enums("orientation-requested-supported", listOf(3))
+            keywords("media-supported", listOf("iso_a4_210x297mm", "na_letter_8.5x11in"))
+            keyword("media-default", "iso_a4_210x297mm")
+            keywords("urf-supported", listOf("CP1", "PQ3-4-5", "RS300", "SRGB24", "W8", "V1.4"))
+        }
+
+        /**
+         * An AirPrint printer that describes its raster capabilities *only* through `urf-supported`
+         * keywords: no `printer-resolution-supported`, `print-quality-supported`, `copies-supported`
+         * or `pwg-raster-document-*` attributes. The token grammar is the one CUPS itself decodes
+         * (see `UrfTokens`); the token set is shaped after real AirPrint printers' answers.
+         */
+        val urfTokensOnly = FakePrinterProfile(
+            name = "Fake URF tokens",
+            documentFormats = listOf("image/urf", "application/octet-stream"),
+            sides = listOf("one-sided"),
+        ) {
+            keywords("urf-supported", listOf("V1.4", "CP99", "PQ3-4-5", "RS300-600", "SRGB24", "W8", "DM1", "MT1-2", "OB9", "IS1-2", "FN3"))
+        }
+
         /** A modern laser: native PDF, duplex, trays, 600 dpi. */
         val laserPdf = FakePrinterProfile(
             name = "Fake LaserJet PDF",
