@@ -83,7 +83,8 @@ E42540 can do all of it in hardware, and Platen should use the hardware.
 
 ```
 app/                    Android application: Compose UI, printer store,
-                        job manager and foreground service                 ✅
+                        job manager, foreground service and the
+                        system print service (printservice/)           ✅
 build-logic/            Gradle convention plugins                          ✅
 
 core/
@@ -127,7 +128,6 @@ platform/               Android specifics (Android libraries)
                         in transport/network, which is unit-tested)        ✅
   usb/                  Thin Android layer: descriptors, UsbDeviceConnection
                         as a UsbHostConnection, attach/detach, permission  ✅
-  printservice/         Android PrintService                               📋
 
 testing/
   fake-printer/         In-process IPP printer; also runnable standalone   ✅
@@ -164,6 +164,17 @@ A USB printer is reached through four small layers, so that nearly all of it run
 
 `testing:usb` simulates the host at the transfer level (unclaimed interfaces fail, oversize reads babble,
 timeouts look like errors, unplugging fails at once) in front of the fake IPP and PJL printers.
+
+## System print service
+
+Platen registers an `android.printservice.PrintService` (app module, `printservice/` package), so its
+printers appear in Android's system print dialog and any app can print through them. The service is a
+thin adapter onto the pipeline the app's own UI uses — framework job → `SystemPrintRequest` (the
+unit-tested translation of the framework's request) → `DocumentOpener` → planner → `JobManager` — and
+discovery reports the stored printers with their probed capabilities, so the system dialog offers the
+printer's real paper sizes and modes. Framework job states follow Platen's job events, including the
+manual-duplex wait. See [ADR 0012](adr/0012-system-print-service.md) and
+[PLATFORM-NOTES](PLATFORM-NOTES.md).
 
 ## Concurrency and cancellation
 

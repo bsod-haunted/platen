@@ -236,6 +236,12 @@
     <string name="fail_usb">USB problem: %1$s</string>
     <string name="fail_unexpected">Something unexpected went wrong.</string>
 
+    <!-- System print service: messages the system print UI shows for jobs that came from other apps -->
+    <string name="printservice_printer_unknown">Platen no longer knows this printer. Open Platen and add it again.</string>
+    <string name="printservice_job_busy">A print job is already running in Platen. Wait for it to finish.</string>
+    <string name="printservice_job_detached">Platen sent the job, but the printer stopped answering, so Platen cannot confirm that it finished. Check the printer.</string>
+    <string name="printservice_blocked_reload">Platen is waiting for the paper to be turned over for the back sides.</string>
+
     <!-- Printer issues -->
     <string name="issue_paper_out">The printer is out of paper.</string>
     <string name="issue_paper_jam">There is a paper jam.</string>

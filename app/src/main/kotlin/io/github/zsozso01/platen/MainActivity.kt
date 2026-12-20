@@ -50,9 +50,15 @@ import io.github.zsozso01.platen.ui.PrintScreen
 import io.github.zsozso01.platen.ui.theme.PlatenTheme
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        /** Set by [io.github.zsozso01.platen.printservice.AddPrintersActivity]: open the add-printer dialog. */
+        const val EXTRA_OPEN_ADD_PRINTER = "io.github.zsozso01.platen.EXTRA_OPEN_ADD_PRINTER"
+    }
+
     private val viewModel: AppViewModel by viewModels { AppViewModel.Factory((application as PlatenApp).container) }
 
-    /** Set when a share or "open with" arrives before any printer exists, so the UI can ask for one. */
+    /** Set when a share or "open with" arrives before any printer exists, or the system's add-printer
+     *  screen asked Platen to add one, so the UI opens the add dialog. */
     private var needsPrinterFirst by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -77,6 +83,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncoming(intent: Intent?) {
+        // The system's "Add printer" screen launched us via AddPrintersActivity: open the add dialog.
+        if (intent?.getBooleanExtra(EXTRA_OPEN_ADD_PRINTER, false) == true) needsPrinterFirst = true
         val uri: Uri? = when (intent?.action) {
             Intent.ACTION_VIEW -> intent.data
             UsbManager.ACTION_USB_DEVICE_ATTACHED -> {

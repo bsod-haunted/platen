@@ -17,16 +17,28 @@ public class DocumentOpener(private val context: Context) {
     @Throws(DocumentOpenException::class)
     public fun open(uri: Uri): RenderableDocument {
         val name = displayName(uri)
+        val input = try {
+            context.contentResolver.openInputStream(uri) ?: throw IOException("Could not open $uri")
+        } catch (e: SecurityException) {
+            throw DocumentOpenException(DocumentOpenException.Reason.UNREADABLE, "No permission to read $name", e)
+        }
+        return input.use { open(it, name) }
+    }
+
+    /**
+     * Opens a document from a stream — for example the non-seekable pipe of a system print job. The
+     * stream is copied into the app's cache first, because a seekable local file is what the renderer
+     * and a PDF pass-through need. The copy is deleted when the document is closed.
+     */
+    @Throws(DocumentOpenException::class)
+    public fun open(input: java.io.InputStream, name: String): RenderableDocument {
         val dir = File(context.cacheDir, "documents").apply { mkdirs() }
         val file = File(dir, UUID.randomUUID().toString())
         try {
-            copy(uri, file)
+            copy(input, file)
         } catch (e: IOException) {
             file.delete()
             throw DocumentOpenException(DocumentOpenException.Reason.UNREADABLE, "Cannot read $name", e)
-        } catch (e: SecurityException) {
-            file.delete()
-            throw DocumentOpenException(DocumentOpenException.Reason.UNREADABLE, "No permission to read $name", e)
         }
         return try {
             openFile(file, name)
@@ -54,8 +66,7 @@ public class DocumentOpener(private val context: Context) {
         String(head, 0, n, Charsets.ISO_8859_1).contains("%PDF-")
     }
 
-    private fun copy(uri: Uri, target: File) {
-        val input = context.contentResolver.openInputStream(uri) ?: throw IOException("Could not open $uri")
+    private fun copy(input: java.io.InputStream, target: File) {
         input.use { source ->
             target.outputStream().use { out ->
                 val buffer = ByteArray(64 * 1024)
