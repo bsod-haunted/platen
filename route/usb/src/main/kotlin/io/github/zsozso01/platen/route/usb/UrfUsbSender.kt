@@ -17,7 +17,7 @@ import java.util.concurrent.CancellationException
  * There is no PJL around it — no header, no queries, no job tracking. The completion semantics are
  * the classic "everything the port accepted" ones, the same as a RAW-mode PJL job. The UEL trailer
  * (`ESC %-12345X`) is what closes the job on the printer: without it a printer may sit waiting for
- * the rest of a job that will never come. Verified on a Samsung M2070 over USB (docs/printers).
+ * the rest of a job that will never come. The printers this was verified on are listed in docs/printers.
  */
 internal class UrfUsbSender(
     private val open: () -> ByteChannel,

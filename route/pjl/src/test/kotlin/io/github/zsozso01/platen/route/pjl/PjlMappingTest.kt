@@ -1,5 +1,6 @@
 package io.github.zsozso01.platen.route.pjl
 
+import io.github.zsozso01.platen.core.engine.PlanningException
 import io.github.zsozso01.platen.core.engine.PrintPlanner
 import io.github.zsozso01.platen.core.engine.PrinterJobSettings
 import io.github.zsozso01.platen.core.model.CapabilityKey
@@ -21,6 +22,7 @@ import io.github.zsozso01.platen.protocol.pjl.PjlVariableParser
 import io.github.zsozso01.platen.testing.support.SyntheticDocument
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -75,14 +77,12 @@ class PjlMappingTest {
     }
 
     @Test
-    fun `no evidence at all assumes Apple Raster and nothing else`() {
+    fun `no evidence at all yields no formats`() {
+        // Detect, don't assume: a printer that names no language gets no formats, so planning fails
+        // with its clear "accepts none of the formats" message instead of being sent a guess.
         val caps = PjlCapabilityMapper.map(null, emptyList(), emptyList())
-        // The one assumption Platen makes: modern printers, USB-only ones included, accept Apple
-        // Raster on the classic interface (docs/adr/0013). Without it, a printer whose firmware
-        // STALLs the Device-ID request could not be printed to at all. Everything else stays
-        // unreported rather than guessed.
-        assertEquals(listOf(DocumentFormat.URF), caps.formats)
-        assertEquals(Provenance.ASSUMED, caps.provenanceOf(CapabilityKey.FORMATS))
+        assertTrue(caps.formats.isEmpty())
+        assertNull(caps.raster)
         assertTrue(caps.mediaSizes.isEmpty())
         assertTrue(caps.trays.isEmpty())
     }
@@ -98,12 +98,19 @@ class PjlMappingTest {
     }
 
     @Test
-    fun `a device id without a command set, or naming only PJL, still assumes Apple Raster`() {
+    fun `a device id without a command set, or naming only PJL, yields no formats`() {
         for (text in listOf("MFG:Acme;MDL:Silent 1;CLS:PRINTER;", "MFG:Acme;MDL:Silent 2;CMD:PJL;CLS:PRINTER;")) {
             val caps = PjlCapabilityMapper.map(Ieee1284DeviceId.parse(text), emptyList(), emptyList())
-            assertEquals(listOf(DocumentFormat.URF), caps.formats, text)
-            assertEquals(Provenance.ASSUMED, caps.provenanceOf(CapabilityKey.FORMATS), text)
+            assertTrue(caps.formats.isEmpty(), text)
+            assertNull(caps.raster, text)
         }
+    }
+
+    @Test
+    fun `planning for a printer that names no language fails with the clear message`() {
+        val caps = PjlCapabilityMapper.map(null, emptyList(), emptyList())
+        val e = assertFailsWith<PlanningException> { PrintPlanner.plan(SyntheticDocument.a4Pages(1), PrintSettings(), caps) }
+        assertTrue("accepts none of the formats" in e.message.orEmpty(), e.message)
     }
 
     @Test
@@ -124,7 +131,10 @@ class PjlMappingTest {
 
     @Test
     fun `URF with nothing said about colour or resolution assumes 8-bit grey at 600 dpi`() {
-        for (id in listOf(null, Ieee1284DeviceId.parse("MFG:Samsung;CMD:SPL,URF;MDL:M2070 Series;CLS:PRINTER;"))) {
+        for (id in listOf(
+            Ieee1284DeviceId.parse("MFG:Samsung;CMD:SPL,URF;MDL:M2070 Series;CLS:PRINTER;"),
+            Ieee1284DeviceId.parse("MFG:Acme;CMD:URF,PJL;MDL:Mono 1;CLS:PRINTER;"),
+        )) {
             val caps = PjlCapabilityMapper.map(id, emptyList(), emptyList())
             assertEquals(listOf("sgray_8"), caps.raster?.colorTypes, "$id")
             assertEquals(listOf(600), caps.raster?.resolutionsDpi, "$id")
@@ -137,7 +147,7 @@ class PjlMappingTest {
 
     @Test
     fun `the planner sends such a printer 8-bit grey Apple Raster at 600 dpi`() {
-        val caps = PjlCapabilityMapper.map(null, emptyList(), emptyList())
+        val caps = PjlCapabilityMapper.map(Ieee1284DeviceId.parse("MFG:Acme;CMD:URF;MDL:Mono 1;CLS:PRINTER;"), emptyList(), emptyList())
         val plan = PrintPlanner.plan(SyntheticDocument.a4Pages(2), PrintSettings(), caps)
         assertEquals(DocumentFormat.URF, plan.format)
         assertEquals("sgray_8", plan.raster?.pwgType)

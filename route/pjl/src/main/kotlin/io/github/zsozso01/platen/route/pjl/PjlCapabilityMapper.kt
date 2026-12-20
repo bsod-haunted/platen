@@ -40,19 +40,11 @@ internal object PjlCapabilityMapper {
             if (PrinterLanguage.PCL5 in languages || PrinterLanguage.PCLXL in languages) add(DocumentFormat.PCL)
             if (PrinterLanguage.URF in languages) add(DocumentFormat.URF)
         }
-        // No language named anywhere (the firmware STALLs the Device-ID request, sends nothing, or sends an
-        // ID without a command set) and PJL named none either: assume Apple Raster. It is what modern
-        // printers, USB-only ones included, accept on the classic interface (docs/adr/0013), and without
-        // this such a printer could not be printed to at all. A printer that does name its languages, none
-        // of which Platen can produce, gets no formats, so planning fails with a clear message instead of
-        // sending it a language it never named.
-        // PJL itself is job control, not a page language, so a Device ID that names only PJL names no language.
-        val namedLanguages = deviceId?.commandSets.orEmpty().filterNot { PrinterLanguage.fromToken(it) == PrinterLanguage.PJL } +
-            config.firstOrNull { it.name.startsWith("LANGUAGES") }?.allowed.orEmpty()
-        val assumeUrf = reported.isEmpty() && namedLanguages.isEmpty()
-        val formats = if (assumeUrf) listOf(DocumentFormat.URF) else reported
+        // Detect, don't assume: a printer that names no language Platen can produce, or names none at all
+        // (the Device-ID request STALLs, returns nothing, or carries no command set, and PJL lists none),
+        // gets no formats, and planning fails with its clear "accepts none of the formats" message.
+        val formats = reported
         when {
-            assumeUrf -> provenance[CapabilityKey.FORMATS] = Provenance.ASSUMED
             formats.isEmpty() -> Unit
             fromConfig.isNotEmpty() -> provenance[CapabilityKey.FORMATS] = Provenance.REPORTED_PJL
             else -> provenance[CapabilityKey.FORMATS] = Provenance.DEVICE_ID_HINT
@@ -94,9 +86,10 @@ internal object PjlCapabilityMapper {
         }
         if (renderModes.isNotEmpty()) provenance[CapabilityKey.COLOR] = Provenance.REPORTED_PJL
 
-        // Apple Raster: what to rasterise to. Without this the planner would send 24-bit sRGB at 300 dpi, which
-        // a black-and-white printer receives as garbage. Grey (W8) is the URF baseline every URF printer takes,
-        // and 600 dpi is what the monochrome lasers on this route print at (verified on a Samsung M2070).
+        // Apple Raster: what to rasterise to, for a printer that did report URF. Without a raster profile the
+        // planner would send 24-bit sRGB at 300 dpi, which a black-and-white printer receives as garbage. When
+        // the printer says nothing about colour or resolution, the defaults are grey (W8, the URF baseline every
+        // URF printer must take) at 600 dpi, marked ASSUMED; docs/adr/0013 and docs/printers record the evidence.
         // Only when URF is what every raster job goes out as: a printer that also takes PDF is given no
         // black-and-white assumption it never made.
         var raster: RasterProfile? = null
@@ -159,7 +152,7 @@ internal object PjlCapabilityMapper {
         )
     }
 
-    /** The Apple Raster resolution assumed when nothing reports one. */
+    /** The Apple Raster resolution assumed for a URF printer that reports none (docs/adr/0013). */
     private const val ASSUMED_URF_DPI = 600
 
     /**

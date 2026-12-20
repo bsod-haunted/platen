@@ -141,9 +141,10 @@ public class HostUsbPrinterAccess(
     /**
      * Whether [iface] needs a `SET_INTERFACE` after it is claimed: only if it is not alternate 0 or the
      * interface has other alternates. Linux usblp follows the same rule. `SET_INTERFACE` resets the data
-     * toggles of the interface's endpoints, and some printers reset only the host side of that: the
-     * Samsung M2070 then takes the next packet for a repeat, acknowledges it and drops it. That packet is
-     * the first 512 bytes of the job, with the URF header, so the printer printed the raster as text.
+     * toggles of the interface's endpoints, and some printers reset only the host side of that: such a
+     * printer takes the next packet for a repeat, acknowledges it and drops it. That packet is the start
+     * of the job, with its page-language header, so the rest is printed as text. The hardware evidence
+     * is in docs/printers and docs/adr/0013.
      */
     internal fun needsAlternateSelection(iface: UsbInterfaceInfo): Boolean =
         iface.alternateSetting != 0 ||

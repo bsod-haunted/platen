@@ -68,9 +68,9 @@ need not agree to the millimetre.
 
 ## Addendum 2026-12-20: URF over the USB printer interface
 
-The M2070 has no IPP surface, so its only USB route is the classic printer interface — and a
-USB-only printer whose firmware STALLs the `GET_DEVICE_ID` request cannot even be identified.
-Three changes make such printers printable:
+The M2070 has no IPP surface, so its only USB route is the classic printer interface. Its Device
+ID names URF (`CMD:SPL,URF,...`), while PJL lists only QPDL. These changes make such printers
+printable:
 
 * **A URF job on the classic interface is the document plus the UEL end marker**
   (`UsbJobProtocol` → `UrfUsbSender`): no PJL header, no queries, no job tracking — the
@@ -79,19 +79,23 @@ Three changes make such printers printable:
   accepts a URF job over this interface also understands, and it is what closes the job on
   the M2070 (verified on hardware). A URF job on a printer that *does* offer IPP over USB
   still goes over IPP, where the protocol tracks the job properly.
-* **When no page language is named at all, Platen assumes Apple Raster**
-  (`PjlCapabilityMapper`): no Device ID (the request STALLs or returns nothing), or one without a
-  command set or naming only PJL, and no PJL language list, yields `image/urf` with
-  `Provenance.ASSUMED`. This is the assumption that most recent printers, USB-only ones included,
-  accept URF over USB; the provenance keeps it visible, and a printer that proves otherwise becomes
-  a documented quirk rather than an unprintable device. A printer that *does* name its languages,
-  none of which Platen can produce, gets no formats, and planning says so.
-* **URF on the classic interface defaults to 8-bit grey at 600 dpi.** When URF is the only raster
+* **A printer that names no page language gets no formats.** Detect, don't assume: no Device ID
+  (the request STALLs or returns nothing), or one without a command set or naming only PJL, and no
+  PJL language list, yields no formats, and planning fails with its clear "accepts none of the
+  formats" message. An earlier draft assumed Apple Raster in that case; it was dropped because it
+  would send a guessed page language to a printer that never named one (CONTRIBUTING: "Detect,
+  don't hard-code"). A printer that names URF in its Device ID or PJL gets it, marked
+  `DEVICE_ID_HINT` or `REPORTED_PJL`.
+* **URF on the classic interface defaults to 8-bit grey at 600 dpi.** Only for a printer that did
+  report URF: when URF is the only raster
   format and neither PJL (`RENDERMODE`, `RESOLUTION`) nor a `URF:` field in the Device ID says
   anything about colour or resolution, the capabilities carry a raster profile of `sgray_8` (W8, the
   URF baseline) at 600 dpi, colour mode monochrome, all `Provenance.ASSUMED`. Sending 24-bit sRGB at
-  300 dpi is wrong for a black-and-white laser; 600 dpi is the resolution verified through CUPS on
-  the M2070.
+  300 dpi is wrong for a black-and-white laser; W8 is the one colour type every URF printer must
+  accept, and 600 dpi is the resolution verified through CUPS on the M2070
+  ([docs/printers/samsung-m2070-series.md](../printers/samsung-m2070-series.md)). A printer that
+  reports colour types or resolutions (Device ID `URF:` field, PJL `RENDERMODE`/`RESOLUTION`)
+  gets what it reports instead.
 * **An unprobed URF job goes straight to the classic interface.** No PJL probe (Device ID, `INFO`
   queries, UEL) is run on the classic interface right before the raster; IPP over USB is still
   probed and preferred. A URF job cancelled half way is ended with the printer class `SOFT_RESET`
