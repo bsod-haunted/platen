@@ -281,7 +281,7 @@ public class PjlJobProtocol(
                     drainInput()
                 }
                 if (ended) {
-                    listener(if (endedPages == 0) JobEvent.Failed(PrintFailure.Rejected(ZERO_PAGES)) else JobEvent.Completed)
+                    listener(if (endedPages == 0) JobEvent.Failed(PrintFailure.Rejected(ZERO_PAGES)) else JobEvent.Completed.CONFIRMED)
                     return
                 }
                 if (cancelledAtPanel) {
@@ -310,12 +310,12 @@ public class PjlJobProtocol(
                 }
                 if (!sawJobEvent && idleReports >= 2) {
                     trace("done: the printer reported ready twice after the job, and sent no job report")
-                    listener(JobEvent.Completed)
+                    listener(JobEvent.Completed.CONFIRMED)
                     return
                 }
                 if (!heardAnything && unanswered >= 2) {
                     trace("done: the printer answered nothing; treating the transfer as the end")
-                    listener(JobEvent.Completed)
+                    listener(JobEvent.Completed.SENT)
                     return
                 }
             }
@@ -324,7 +324,7 @@ public class PjlJobProtocol(
         /** No way to hear back: everything was accepted by the port, which is all there is to know. */
         private fun finishWithoutStatus() {
             trace("done: channel is write-only")
-            listener(JobEvent.Completed)
+            listener(JobEvent.Completed.SENT)
         }
 
         // --- cancelling --------------------------------------------------------------------------

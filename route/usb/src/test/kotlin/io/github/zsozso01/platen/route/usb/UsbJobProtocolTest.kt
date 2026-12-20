@@ -90,7 +90,7 @@ class UsbJobProtocolTest {
         assertTrue(access.ippDevices.single().pipes.all { it.closed }, "the interfaces were released")
 
         val events = run(protocol)
-        assertEquals(JobEvent.Completed, events.last())
+        assertIs<JobEvent.Completed>(events.last())
         assertEquals("%PDF-1.7 hello", String(ipp.jobs.single().document))
         assertTrue(pjl.jobs.isEmpty())
         assertTrue(access.ippDevices.all { d -> d.pipes.all { it.closed } })
@@ -106,7 +106,7 @@ class UsbJobProtocolTest {
         assertEquals(1, access.ippClaims.get())
         assertTrue(traces.any { "IPP over USB" in it && "failed" in it }, "the fallback is recorded for diagnostics: $traces")
 
-        assertEquals(JobEvent.Completed, run(protocol).last())
+        assertIs<JobEvent.Completed>(run(protocol).last())
         assertEquals(1, pjl.jobs.size)
         assertTrue(ipp.jobs.isEmpty())
     }
@@ -179,7 +179,7 @@ class UsbJobProtocolTest {
     @Test
     fun `a job needs no earlier probe`() {
         val events = run(protocol(access()))
-        assertEquals(JobEvent.Completed, events.last())
+        assertIs<JobEvent.Completed>(events.last())
         assertEquals(1, ipp.jobs.size)
     }
 

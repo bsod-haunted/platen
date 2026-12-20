@@ -198,6 +198,7 @@
     <string name="job_printing_sheets">Printing… %1$d sheet(s) done</string>
     <string name="job_done_title">Sent to the printer</string>
     <string name="job_done_body">The printer reports the job as finished.</string>
+    <string name="job_sent_body">All data was sent to the printer. This printer does not report when a job is finished, so check the printout.</string>
     <string name="job_canceled">Printing was cancelled.</string>
     <string name="job_detached">The job was sent, but the printer stopped answering, so Platen cannot say how it ended. It may still print. Check the printer.</string>
     <string name="job_failed_title">Could not print</string>

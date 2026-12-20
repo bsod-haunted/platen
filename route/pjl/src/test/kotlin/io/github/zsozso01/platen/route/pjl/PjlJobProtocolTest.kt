@@ -163,7 +163,7 @@ class PjlJobProtocolTest {
         val events = run(protocol(printer), submission(payload))
 
         assertIs<JobEvent.Sending>(events.first())
-        assertEquals(JobEvent.Completed, events.terminal())
+        assertEquals(JobEvent.Completed.CONFIRMED, events.terminal())
         val order = events.map { it::class.simpleName }
         assertTrue(order.indexOf("Accepted") < order.indexOf("Printing"), "Printing is reported after Accepted: $order")
         assertTrue(events.filterIsInstance<JobEvent.Sending>().last().let { it.bytesSent == 1_000L })
@@ -211,7 +211,7 @@ class PjlJobProtocolTest {
     fun `a printer that ignores job reports completes once it says ready twice`() {
         val printer = fake(honoursUstatus = false)
         val events = run(protocol(printer))
-        assertEquals(JobEvent.Completed, events.terminal())
+        assertEquals(JobEvent.Completed.CONFIRMED, events.terminal())
         assertTrue(events.none { it is JobEvent.Printing }, "no start report was received")
         awaitJobs(printer, 1)
         assertTrue(printer.allPjlLines.count { it == "@PJL INFO STATUS" } >= 2)
@@ -221,7 +221,7 @@ class PjlJobProtocolTest {
     fun `a printer that answers nothing is treated as finished once the data is accepted`() {
         val printer = fake(answersPjl = false)
         val events = run(protocol(printer))
-        assertEquals(JobEvent.Completed, events.terminal())
+        assertEquals(JobEvent.Completed.SENT, events.terminal())
         awaitJobs(printer, 1)
     }
 
@@ -229,7 +229,7 @@ class PjlJobProtocolTest {
     fun `a write-only interface completes right after the last byte and asks for no reports`() {
         val printer = fake(bidirectional = false)
         val events = run(protocol(printer))
-        assertEquals(JobEvent.Completed, events.terminal())
+        assertEquals(JobEvent.Completed.SENT, events.terminal())
         awaitJobs(printer, 1)
         assertTrue(printer.allPjlLines.none { it.startsWith("@PJL USTATUS") }, "nothing could be heard, so nothing is requested")
     }
@@ -244,7 +244,7 @@ class PjlJobProtocolTest {
         }
         val payload = "%PDF-1.7 raw".toByteArray()
         val events = run(protocol({ channel }, wrapInPjl = false), submission(payload))
-        assertEquals(JobEvent.Completed, events.terminal())
+        assertEquals(JobEvent.Completed.SENT, events.terminal())
         assertContentEquals(payload, written.toByteArray())
     }
 
@@ -253,8 +253,8 @@ class PjlJobProtocolTest {
         val printer = fake()
         printer.pushToHost("@PJL USTATUS JOB\r\nEND\r\nNAME=\"Doc\"\r\nPAGES=1\r\n\u000C")
         var jobsAtCompletion = -1
-        val events = run(protocol(printer)) { if (it == JobEvent.Completed) jobsAtCompletion = printer.jobs.size }
-        assertEquals(JobEvent.Completed, events.terminal())
+        val events = run(protocol(printer)) { if (it is JobEvent.Completed) jobsAtCompletion = printer.jobs.size }
+        assertIs<JobEvent.Completed>(events.terminal())
         assertEquals(1, jobsAtCompletion, "completion was reported only after the printer had the job")
     }
 
@@ -279,7 +279,7 @@ class PjlJobProtocolTest {
         assertEquals(PrinterIssue.Kind.PAPER_OUT, attention.issues.single().kind)
         val at = events.indexOf(attention)
         assertTrue(events.drop(at + 1).any { it is JobEvent.Printing }, "printing resumes after the paper is loaded: $events")
-        assertEquals(JobEvent.Completed, events.terminal())
+        assertIs<JobEvent.Completed>(events.terminal())
     }
 
     @Test

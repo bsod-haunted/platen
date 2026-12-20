@@ -219,14 +219,14 @@ class JobManager(
 
     private fun publish(event: JobEvent) {
         when (event) {
-            JobEvent.Completed, JobEvent.Canceled, is JobEvent.Failed, is JobEvent.Detached, is JobEvent.Attention, JobEvent.NeedsReload ->
+            is JobEvent.Completed, JobEvent.Canceled, is JobEvent.Failed, is JobEvent.Detached, is JobEvent.Attention, JobEvent.NeedsReload ->
                 diagnostics.log("job: ${event::class.simpleName}${(event as? JobEvent.Failed)?.let { " ${it.failure::class.simpleName}" }.orEmpty()}")
             else -> Unit
         }
         _state.update { current ->
             current ?: return@update null
             when (event) {
-                JobEvent.Completed, JobEvent.Canceled, is JobEvent.Failed, is JobEvent.Detached -> current.copy(finished = event, waitingForReload = false)
+                is JobEvent.Completed, JobEvent.Canceled, is JobEvent.Failed, is JobEvent.Detached -> current.copy(finished = event, waitingForReload = false)
                 JobEvent.NeedsReload -> current.copy(waitingForReload = true, latest = event)
                 is JobEvent.Preparing -> current.copy(latest = event, currentPage = event.page, totalPages = maxOf(current.totalPages, event.totalPages))
                 is JobEvent.Sending -> {
