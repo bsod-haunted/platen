@@ -170,7 +170,7 @@ class JobManager(
                     return@launch
                 }
                 val request = PrintRequest(
-                    protocol = route.protocol,
+                    protocol = JobCapture.wrap(context, route.protocol) { diagnostics.log(it) },
                     document = held.asSource(),
                     settings = settings,
                     capabilities = capabilities,

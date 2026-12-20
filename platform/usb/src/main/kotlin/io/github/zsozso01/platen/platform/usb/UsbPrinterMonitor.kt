@@ -131,7 +131,15 @@ public class UsbPrinterMonitor(context: Context) {
         val device = usb.deviceList[deviceName] ?: throw IOException("The printer is not connected")
         if (!usb.hasPermission(device)) throw IOException("Platen has not been allowed to use this USB printer")
         val connection = usb.openDevice(device) ?: throw IOException("Android could not open the USB printer")
-        val access = HostUsbPrinterAccess(device.toInfo(), AndroidUsbHost(device, connection))
+        val info = device.toInfo()
+        UsbWireDebug.log {
+            "open $deviceName ${"%04x:%04x".format(info.vendorId, info.productId)} [${Thread.currentThread().name}]\n" +
+                // Who opened it (a job, the status refresh, the print dialog's probe): the first app frames.
+                "  by " + Throwable().stackTrace.filter { it.className.startsWith("io.github.zsozso01.platen") && !it.className.contains(".platform.usb.") }
+                    .take(4).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" } + "\n" +
+                info.interfaces.joinToString("\n") { "  $it" }
+        }
+        val access = HostUsbPrinterAccess(info, AndroidUsbHost(device, connection))
         open += deviceName to access
         return object : UsbPrinterAccess by access {
             override fun close() {

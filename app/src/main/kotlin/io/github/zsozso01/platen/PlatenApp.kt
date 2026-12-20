@@ -23,7 +23,7 @@ class AppContainer(app: Application) {
 
     /** Listens for USB printers for as long as the process lives: a job must notice an unplugged cable too. */
     val usbMonitor = UsbPrinterMonitor(app).also { it.start() }
-    val printerRouter = PrinterRouter(usbMonitor, diagnostics)
+    val printerRouter = PrinterRouter(usbMonitor, diagnostics).also { io.github.zsozso01.platen.job.UsbDebug.init(app) }
     val jobManager = JobManager(app, applicationScope, printerRouter, diagnostics)
     val discovery = NsdPrinterDiscovery(app)
 }

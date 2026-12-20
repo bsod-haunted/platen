@@ -17,6 +17,11 @@ Platen is a printing tool. It is designed so that it *cannot* leak what you prin
   and a short in-memory log of what Platen asked the printer and what it answered. Document names, network
   addresses and serial numbers are never put in it. The log lives only in memory. Nothing is sent
   anywhere by the app; you decide whether to share it and with whom.
+* **Debug builds are the one exception, for developers.** A debug build (built from source, never the
+  released app) writes a USB wire log, capped at 1 MiB, to the app's own storage, and can keep copies
+  of the last 3 printed documents for comparison, but only after a developer switches that on with adb.
+  See [DEVELOPMENT.md](DEVELOPMENT.md#debug-builds-usb-wire-log-and-job-capture). Release builds do
+  neither.
 
 Android permissions the app asks for, and why:
 
