@@ -139,16 +139,19 @@ class JobManager(
         passIndex = 0
         val reload = plan?.let { reloadUi(it) }
         _state.value = JobUiState(document.name, printer.name, faces = facesOfPass(0), reload = reload)
-        if (plan != null && plan.route == RouteKind.RASTER) {
+        // The thumbnails take their own claim on the document: they can outlive the job (a quick failure or
+        // cancel closes the job's claim while pictures are still being drawn).
+        val thumbSource = if (plan != null && plan.route == RouteKind.RASTER) document.retain() else null
+        if (plan != null && thumbSource != null) {
             scope.launch(Dispatchers.IO) {
                 val sides = plan.passes.flatMap { it.faces }.mapNotNull { it.sideIndex }.distinct()
                 // The first sheet of the second pass goes first, so the reload card already has its picture when it is needed.
                 val ordered = reload?.let { listOf(it.firstSheetSide) + sides.filter { side -> side != it.firstSheetSide } } ?: sides
                 ordered.filterNot { plan.layout.sides[it].isBlank }.forEach { side ->
-                    val bitmap = renderSideBitmap(held, plan.layout, side, THUMB_DPI) ?: return@forEach
+                    val bitmap = renderSideBitmap(thumbSource, plan.layout, side, THUMB_DPI) ?: return@forEach
                     _state.update { it?.copy(thumbs = it.thumbs + (side to bitmap)) }
                 }
-            }
+            }.invokeOnCompletion { thumbSource.close() } // also runs if the coroutine is cancelled before it starts
         }
         ContextCompat.startForegroundService(context, PrintJobService.intent(context))
 
