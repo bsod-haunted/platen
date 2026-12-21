@@ -7,15 +7,21 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PclXlTest {
     private fun bytes(vararg values: Int) = ByteArray(values.size) { values[it].toByte() }
 
-    private fun write(dpi: Int = 100, blockRows: Int = PclXlWriter.DEFAULT_BLOCK_ROWS, pages: List<Pair<PclXlPage, List<ByteArray>>>): ByteArray {
+    private fun write(
+        dpi: Int = 100,
+        deltaRow: Boolean = true,
+        bandRows: Int = PclXlWriter.DEFAULT_BAND_ROWS,
+        pages: List<Pair<PclXlPage, List<ByteArray>>>,
+    ): ByteArray {
         val out = ByteArrayOutputStream()
-        PclXlWriter(out, dpi, blockRows).use { w ->
+        PclXlWriter(out, dpi, deltaRow, bandRows).use { w ->
             for ((page, rows) in pages) {
                 w.startPage(page)
                 rows.forEach(w::writeLine)
@@ -27,12 +33,21 @@ class PclXlTest {
 
     private val a4 = PclXlMediaSize.Standard(PclXlMediaSize.Named.A4)
 
+    private fun operators(stream: ByteArray): List<PclXlOperator> {
+        val reader = PclXlReader(ByteArrayInputStream(stream))
+        return generateSequence { reader.nextOperator() }.toList()
+    }
+
+    private fun pages(stream: ByteArray) = PclXlReader(ByteArrayInputStream(stream)).rasterPages()
+
+    private fun white(bytes: Int) = ByteArray(bytes) { -1 }
+
     // --- byte-exact ---------------------------------------------------------------------------------
 
     @Test
     fun `a tiny grey page is written byte for byte as the feature reference lays it out`() {
         val page = PclXlPage(3, 2, PclXlColorSpace.GRAY, a4)
-        val actual = write(pages = listOf(page to listOf(bytes(0x00, 0x80, 0xFF), bytes(0xFF, 0xFF, 0xFF))))
+        val actual = write(deltaRow = false, pages = listOf(page to listOf(bytes(0x00, 0x80, 0xFF), bytes(0xFF, 0xFF, 0x10))))
         val expected = ") HP-PCL XL;2;0;Comment Platen\n".toByteArray(Charsets.US_ASCII) + bytes(
             // BeginSession: UnitsPerMeasure 100 x 100, Measure eInch, ErrorReport eErrorPage
             0xD1, 0x64, 0x00, 0x64, 0x00, 0xF8, 0x89, 0xC0, 0x00, 0xF8, 0x86, 0xC0, 0x02, 0xF8, 0x8F, 0x41,
@@ -40,22 +55,59 @@ class PclXlTest {
             0xC0, 0x00, 0xF8, 0x88, 0xC0, 0x01, 0xF8, 0x82, 0x48,
             // BeginPage: Orientation ePortrait, MediaSize eA4Paper, SimplexPageMode eSimplexFrontSide
             0xC0, 0x00, 0xF8, 0x28, 0xC0, 0x02, 0xF8, 0x25, 0xC0, 0x00, 0xF8, 0x34, 0x43,
-            // SetColorSpace eGray; SetROP 204; SetCursor (0, 0)
+            // SetColorSpace eGray; SetROP 204
             0xC0, 0x01, 0xF8, 0x03, 0x6A,
             0xC0, 0xCC, 0xF8, 0x2C, 0x7B,
+            // SetCursor (0, 0): the band starts on the first row
             0xD3, 0x00, 0x00, 0x00, 0x00, 0xF8, 0x4C, 0x6B,
             // BeginImage: eDirectPixel, e8Bit, SourceWidth 3, SourceHeight 2, DestinationSize 3 x 2
             0xC0, 0x00, 0xF8, 0x64, 0xC0, 0x02, 0xF8, 0x62, 0xC1, 0x03, 0x00, 0xF8, 0x6C, 0xC1, 0x02, 0x00, 0xF8, 0x6B,
             0xD1, 0x03, 0x00, 0x02, 0x00, 0xF8, 0x67, 0xB0,
-            // ReadImage: StartLine 0, BlockHeight 2, eRLECompression, 9 bytes of data
+            // ReadImage: StartLine 0, BlockHeight 2, eRLECompression, 10 bytes of data
             0xC1, 0x00, 0x00, 0xF8, 0x6D, 0xC1, 0x02, 0x00, 0xF8, 0x63, 0xC0, 0x01, 0xF8, 0x65, 0xB1,
-            0xFA, 0x09, 0x00, 0x00, 0x00,
-            // row 1 padded to 00 80 FF 00: four literals; row 2 padded to FF FF FF 00: FF three times, one literal 00
-            0x03, 0x00, 0x80, 0xFF, 0x00, 0xFE, 0xFF, 0x00, 0x00,
+            0xFA, 0x0A, 0x00, 0x00, 0x00,
+            // rows padded to 00 80 FF 00 and FF FF 10 00: four literal bytes each
+            0x03, 0x00, 0x80, 0xFF, 0x00, 0x03, 0xFF, 0xFF, 0x10, 0x00,
             // EndImage, EndPage, CloseDataSource, EndSession
             0xB2, 0x44, 0x49, 0x42,
         )
         assertContentEquals(expected, actual)
+    }
+
+    @Test
+    fun `delta rows are encoded as the feature reference describes`() {
+        // Three padded rows of eight bytes: the first against zeros, the second changes two bytes, the third repeats it.
+        val band = bytes(
+            0, 5, 5, 0, 0, 0, 0, 9,
+            0, 5, 7, 0, 0, 0, 0, 8,
+            0, 5, 7, 0, 0, 0, 0, 8,
+        )
+        val out = ByteArrayBuilder()
+        assertTrue(PclXlWriter.encodeDeltaBand(band, 3, 8, out))
+        val expected = bytes(
+            // row 1: replace 2 bytes at offset 1 (5 5), then 1 byte 4 further on (9)
+            0x05, 0x00, 0x21, 5, 5, 0x04, 9,
+            // row 2: replace 1 byte at offset 2 (7), then 1 byte 4 further on (8)
+            0x04, 0x00, 0x02, 7, 0x04, 8,
+            // row 3: unchanged
+            0x00, 0x00,
+        )
+        assertContentEquals(expected, out.buffer.copyOf(out.size))
+    }
+
+    @Test
+    fun `long delta offsets continue in extra bytes`() {
+        for (offset in listOf(30, 31, 32, 285, 286, 287, 541, 1000)) {
+            val row = ByteArray(PclXl.paddedRowBytes(offset + 9))
+            row[offset] = 1
+            val out = ByteArrayBuilder()
+            assertTrue(PclXlWriter.encodeDeltaBand(row, 1, row.size, out))
+            val encoded = out.buffer.copyOf(out.size)
+            val extra = if (offset < 31) 0 else (offset - 31) / 255 + 1
+            assertEquals(2 + 1 + extra + 1, encoded.size, "offset $offset")
+            assertEquals(minOf(offset, 31), encoded[2].toInt() and 0x1F, "offset $offset")
+            assertContentEquals(row, PclXlReader.undoDeltaRows(encoded, 1, row.size), "offset $offset")
+        }
     }
 
     @Test
@@ -79,14 +131,21 @@ class PclXlTest {
     }
 
     @Test
+    fun `the stream header names protocol class 2_1 only when delta rows are allowed`() {
+        val page = PclXlPage(4, 1, PclXlColorSpace.GRAY, a4) to listOf(ByteArray(4))
+        assertTrue(String(write(pages = listOf(page)), Charsets.ISO_8859_1).startsWith(") HP-PCL XL;2;1;"))
+        assertTrue(String(write(deltaRow = false, pages = listOf(page)), Charsets.ISO_8859_1).startsWith(") HP-PCL XL;2;0;"))
+    }
+
+    // --- bands --------------------------------------------------------------------------------------
+
+    @Test
     fun `the operators come in the order the feature reference requires`() {
         val page = PclXlPage(5, 5, PclXlColorSpace.GRAY, a4)
         val rows = List(5) { ByteArray(5) }
-        val codes = operators(write(blockRows = 2, pages = listOf(page to rows, page to rows))).map { it.code }
-        val pageOps = listOf(
-            PclXl.Op.BEGIN_PAGE, PclXl.Op.SET_COLOR_SPACE, PclXl.Op.SET_ROP, PclXl.Op.SET_CURSOR, PclXl.Op.BEGIN_IMAGE,
-            PclXl.Op.READ_IMAGE, PclXl.Op.READ_IMAGE, PclXl.Op.READ_IMAGE, PclXl.Op.END_IMAGE, PclXl.Op.END_PAGE,
-        )
+        val codes = operators(write(bandRows = 2, pages = listOf(page to rows, page to rows))).map { it.code }
+        val band = listOf(PclXl.Op.SET_CURSOR, PclXl.Op.BEGIN_IMAGE, PclXl.Op.READ_IMAGE, PclXl.Op.END_IMAGE)
+        val pageOps = listOf(PclXl.Op.BEGIN_PAGE, PclXl.Op.SET_COLOR_SPACE, PclXl.Op.SET_ROP) + band + band + band + PclXl.Op.END_PAGE
         assertEquals(
             listOf(PclXl.Op.BEGIN_SESSION, PclXl.Op.OPEN_DATA_SOURCE) + pageOps + pageOps + listOf(PclXl.Op.CLOSE_DATA_SOURCE, PclXl.Op.END_SESSION),
             codes,
@@ -94,11 +153,53 @@ class PclXlTest {
     }
 
     @Test
-    fun `blocks are numbered by their first line and the last block is short`() {
+    fun `a band is one image with one block, placed by the cursor, the last band short`() {
         val page = PclXlPage(2, 5, PclXlColorSpace.GRAY, a4)
-        val reads = operators(write(blockRows = 2, pages = listOf(page to List(5) { ByteArray(2) }))).filter { it.code == PclXl.Op.READ_IMAGE }
-        assertEquals(listOf(0, 2, 4), reads.map { it.int(PclXl.Attr.START_LINE) })
+        val stream = write(bandRows = 2, pages = listOf(page to List(5) { ByteArray(2) }))
+        val ops = operators(stream)
+        val reads = ops.filter { it.code == PclXl.Op.READ_IMAGE }
+        assertEquals(listOf(0, 0, 0), reads.map { it.int(PclXl.Attr.START_LINE) })
         assertEquals(listOf(2, 2, 1), reads.map { it.int(PclXl.Attr.BLOCK_HEIGHT) })
+        val images = pages(stream).single().images
+        assertEquals(listOf(0, 2, 4), images.map { it.y })
+        assertEquals(listOf(2, 2, 1), images.map { it.heightPixels })
+    }
+
+    @Test
+    fun `white rows are not sent, and a short white gap stays inside its band`() {
+        val w = 6
+        val ink = ByteArray(w) { 0x20 }
+        // rows: 2 white, 3 ink, 2 white (short gap), 1 ink, 6 white (long gap), 2 ink, 3 white
+        val layout = "..###..#......##..."
+        val rows = layout.map { if (it == '#') ink else white(w) }
+        val page = PclXlPage(w, rows.size, PclXlColorSpace.GRAY, a4)
+        val decoded = pages(write(pages = listOf(page to rows))).single()
+        assertEquals(listOf(2 to 6, 14 to 2), decoded.images.map { it.y to it.heightPixels })
+        decoded.compose(w, rows.size).forEachIndexed { y, row -> assertContentEquals(rows[y], row, "row $y") }
+    }
+
+    @Test
+    fun `an all-white page has no image at all`() {
+        val page = PclXlPage(8, 8, PclXlColorSpace.RGB, a4)
+        val stream = write(pages = listOf(page to List(8) { white(24) }))
+        assertTrue(operators(stream).none { it.code == PclXl.Op.BEGIN_IMAGE })
+        assertEquals(1, pages(stream).size)
+    }
+
+    @Test
+    fun `repeated rows go out as delta rows, noise as PackBits, never larger than PackBits alone`() {
+        val random = Random(3)
+        val flat = PclXlPage(500, 100, PclXlColorSpace.GRAY, a4) to List(100) { y -> ByteArray(500) { x -> ((x / 50) * 20 + y / 50).toByte() } }
+        val noise = PclXlPage(500, 100, PclXlColorSpace.GRAY, a4) to List(100) { ByteArray(500) { random.nextInt(255).toByte() } }
+        fun modes(stream: ByteArray) = operators(stream).filter { it.code == PclXl.Op.READ_IMAGE }.map { it.int(PclXl.Attr.COMPRESS_MODE) }.toSet()
+        val flatDelta = write(pages = listOf(flat))
+        val flatRle = write(deltaRow = false, pages = listOf(flat))
+        assertEquals(setOf(PclXl.Enum.DELTA_ROW_COMPRESSION), modes(flatDelta))
+        assertEquals(setOf(PclXl.Enum.RLE_COMPRESSION), modes(flatRle))
+        assertTrue(flatDelta.size < flatRle.size, "delta rows ${flatDelta.size} bytes, PackBits ${flatRle.size}")
+        val noiseDelta = write(pages = listOf(noise))
+        assertEquals(setOf(PclXl.Enum.RLE_COMPRESSION), modes(noiseDelta))
+        assertTrue(noiseDelta.size <= write(deltaRow = false, pages = listOf(noise)).size + PclXl.STREAM_HEADER_2_1.length)
     }
 
     @Test
@@ -111,28 +212,32 @@ class PclXlTest {
     // --- round trips --------------------------------------------------------------------------------
 
     @Test
-    fun `random pages read back pixel for pixel in both colour spaces and odd widths`() {
+    fun `random pages read back pixel for pixel in both colour spaces and odd widths, with and without delta rows`() {
         val random = Random(42)
-        for (space in PclXlColorSpace.entries) {
-            for (width in listOf(1, 2, 3, 4, 5, 127, 130, 257)) {
-                val page = PclXlPage(width, 23, space, a4)
-                // Mixed content: noise, flat areas and short runs, so every PackBits path is taken.
-                val rows = List(page.heightPixels) { y ->
-                    ByteArray(page.bytesPerLine) { x ->
-                        when (y % 4) {
-                            0 -> random.nextInt(256).toByte()
-                            1 -> 0xFF.toByte()
-                            2 -> (x / 3).toByte()
-                            else -> if (random.nextInt(4) == 0) random.nextInt(256).toByte() else 0
+        for (deltaRow in listOf(true, false)) {
+            for (space in PclXlColorSpace.entries) {
+                for (width in listOf(1, 2, 3, 4, 5, 127, 130, 257)) {
+                    val page = PclXlPage(width, 41, space, a4)
+                    // Mixed content: noise, white, flat areas, repeats and sparse changes, so every path is taken.
+                    var previous = ByteArray(page.bytesPerLine)
+                    val rows = List(page.heightPixels) { y ->
+                        val row = when (y % 7) {
+                            0 -> ByteArray(page.bytesPerLine) { random.nextInt(256).toByte() }
+                            1, 2 -> white(page.bytesPerLine)
+                            3 -> ByteArray(page.bytesPerLine) { x -> (x / 3).toByte() }
+                            4 -> previous.copyOf()
+                            5 -> previous.copyOf().also { if (it.isNotEmpty()) it[random.nextInt(it.size)] = random.nextInt(256).toByte() }
+                            else -> ByteArray(page.bytesPerLine) { if (random.nextInt(4) == 0) random.nextInt(256).toByte() else 0 }
                         }
+                        previous = row
+                        row
                     }
+                    val decoded = pages(write(dpi = 600, deltaRow = deltaRow, bandRows = 9, pages = listOf(page to rows))).single()
+                    assertEquals(space, decoded.colorSpace)
+                    assertEquals(600, decoded.resolutionDpi)
+                    val canvas = decoded.compose(width, page.heightPixels)
+                    rows.forEachIndexed { y, row -> assertContentEquals(row, canvas[y], "delta=$deltaRow $space width $width row $y") }
                 }
-                val decoded = PclXlReader(ByteArrayInputStream(write(dpi = 600, blockRows = 7, pages = listOf(page to rows)))).rasterPages().single()
-                assertEquals(width, decoded.widthPixels)
-                assertEquals(23, decoded.heightPixels)
-                assertEquals(space, decoded.colorSpace)
-                assertEquals(600, decoded.resolutionDpi)
-                rows.forEachIndexed { y, row -> assertContentEquals(row, decoded.rows[y], "$space width $width row $y") }
             }
         }
     }
@@ -146,6 +251,23 @@ class PclXlTest {
             PclXlWriter.encodeRow(row, out)
             assertTrue(out.size <= row.size + (row.size + 127) / 128, "row of ${row.size} encoded to ${out.size}")
             assertContentEquals(row, PclXlReader.unpackBits(out.buffer.copyOf(out.size), row.size.toLong()))
+        }
+    }
+
+    @Test
+    fun `delta rows round-trip random bands`() {
+        val random = Random(11)
+        repeat(100) {
+            val length = random.nextInt(1, 700)
+            val rows = random.nextInt(1, 12)
+            val band = ByteArray(rows * length)
+            for (r in 0 until rows) {
+                if (r > 0) System.arraycopy(band, (r - 1) * length, band, r * length, length)
+                repeat(random.nextInt(0, length + 1)) { band[r * length + random.nextInt(length)] = random.nextInt(256).toByte() }
+            }
+            val out = ByteArrayBuilder()
+            assertTrue(PclXlWriter.encodeDeltaBand(band, rows, length, out))
+            assertContentEquals(band, PclXlReader.undoDeltaRows(out.buffer.copyOf(out.size), rows, length))
         }
     }
 
@@ -184,25 +306,36 @@ class PclXlTest {
 
     // --- malformed input ----------------------------------------------------------------------------
 
-    private fun valid(): ByteArray = write(pages = listOf(PclXlPage(4, 3, PclXlColorSpace.GRAY, a4) to List(3) { bytes(1, 2, 3, 4) }))
-
-    private fun operators(stream: ByteArray): List<PclXlOperator> {
-        val reader = PclXlReader(ByteArrayInputStream(stream))
-        return generateSequence { reader.nextOperator() }.toList()
-    }
+    /** One page of one band: three rows of four grey bytes, with PackBits or delta rows. */
+    private fun valid(deltaRow: Boolean): ByteArray =
+        write(deltaRow = deltaRow, pages = listOf(PclXlPage(4, 3, PclXlColorSpace.GRAY, a4) to List(3) { bytes(1, 2, 3, 4) }))
 
     private fun assertRejected(stream: ByteArray, message: String) {
-        val e = assertFailsWith<PclXlException> { PclXlReader(ByteArrayInputStream(stream)).rasterPages() }
+        val e = assertFailsWith<PclXlException> { pages(stream) }
         assertTrue(message in e.message.orEmpty(), "expected \"$message\" in \"${e.message}\"")
+    }
+
+    /** [stream] with the data of its only ReadImage replaced by [data]. */
+    private fun withImageData(stream: ByteArray, data: ByteArray): ByteArray {
+        val at = indexOf(stream, bytes(0xB1, 0xFA))
+        val head = stream.copyOf(at + 1)
+        val tail = stream.copyOfRange(at + 6 + readLe32(stream, at + 2), stream.size)
+        return head + bytes(0xFA, data.size, 0, 0, 0) + data + tail
+    }
+
+    @Test
+    fun `the fixtures use the compression each malformed test expects`() {
+        fun mode(stream: ByteArray) = operators(stream).single { it.code == PclXl.Op.READ_IMAGE }.int(PclXl.Attr.COMPRESS_MODE)
+        assertEquals(PclXl.Enum.RLE_COMPRESSION, mode(valid(deltaRow = false)))
+        assertEquals(PclXl.Enum.DELTA_ROW_COMPRESSION, mode(valid(deltaRow = true)))
     }
 
     @Test
     fun `a stream cut anywhere is rejected, never read as complete`() {
-        val stream = valid()
-        assertEquals(1, PclXlReader(ByteArrayInputStream(stream)).rasterPages().size)
-        for (cut in 0 until stream.size) {
-            assertFailsWith<PclXlException>("cut at $cut of ${stream.size}") {
-                PclXlReader(ByteArrayInputStream(stream.copyOf(cut))).rasterPages()
+        for (stream in listOf(valid(deltaRow = false), valid(deltaRow = true))) {
+            assertEquals(1, pages(stream).size)
+            for (cut in 0 until stream.size) {
+                assertFailsWith<PclXlException>("cut at $cut of ${stream.size}") { pages(stream.copyOf(cut)) }
             }
         }
     }
@@ -229,7 +362,7 @@ class PclXlTest {
 
     @Test
     fun `a hostile embedded data length is refused before anything is allocated`() {
-        val stream = valid()
+        val stream = valid(deltaRow = false)
         val at = indexOf(stream, bytes(0xB1, 0xFA))
         stream[at + 2] = 0xFF.toByte()
         stream[at + 3] = 0xFF.toByte()
@@ -240,28 +373,47 @@ class PclXlTest {
 
     @Test
     fun `RLE data that expands past its block is rejected`() {
-        // 0x81 0x00 is 128 zero bytes, but the block is three rows of four padded bytes.
-        val stream = valid()
-        val at = indexOf(stream, bytes(0xB1, 0xFA))
-        val head = stream.copyOf(at + 1)
-        val tail = stream.copyOfRange(at + 6 + readLe32(stream, at + 2), stream.size)
-        assertRejected(head + bytes(0xFA, 2, 0, 0, 0, 0x81, 0x00) + tail, "expands past")
+        // 0x81 0x00 is 128 zero bytes, but the block is three rows of four bytes.
+        assertRejected(withImageData(valid(deltaRow = false), bytes(0x81, 0x00)), "expands past")
     }
 
     @Test
     fun `image data that does not fill its block is rejected`() {
-        val stream = valid()
-        val at = indexOf(stream, bytes(0xB1, 0xFA))
-        val head = stream.copyOf(at + 1)
-        val tail = stream.copyOfRange(at + 6 + readLe32(stream, at + 2), stream.size)
-        assertRejected(head + bytes(0xFA, 2, 0, 0, 0, 0x00, 0x01) + tail, "expected 12")
+        assertRejected(withImageData(valid(deltaRow = false), bytes(0x00, 0x01)), "expected 12")
+        assertRejected(withImageData(valid(deltaRow = true), bytes(0, 0, 0, 0)), "ends before row 2")
     }
 
     @Test
-    fun `a page without its image or with lines missing is rejected`() {
+    fun `delta rows that reach past their row or their data are rejected`() {
+        val ok = valid(deltaRow = true)
+        // Replace 2 bytes 3 bytes in: past the end of a 4-byte row.
+        assertRejected(withImageData(ok, bytes(3, 0, 0x23, 1, 2, 0, 0, 0, 0)), "past the end of the row")
+        // A row that says it has 9 bytes of commands, with 3.
+        assertRejected(withImageData(ok, bytes(9, 0, 0x00, 1, 2)), "runs past the end of the data")
+        // An escaped offset that never ends.
+        assertRejected(withImageData(ok, bytes(2, 0, 0x1F, 0xFF, 0, 0, 0, 0)), "inside an offset")
+        // Replacement bytes cut off by the row's length.
+        assertRejected(withImageData(ok, bytes(2, 0, 0x60, 1, 0, 0, 0, 0)), "inside its replacement bytes")
+        // Bytes after the last row.
+        assertRejected(withImageData(ok, bytes(0, 0, 0, 0, 0, 0, 7)), "left over")
+    }
+
+    @Test
+    fun `a page with no image reads as an empty page, but a stream cut inside a page is rejected`() {
         val header = PclXl.STREAM_HEADER.toByteArray()
-        assertRejected(header + bytes(0xC0, 0x00, 0xF8, 0x28, 0x43, 0x44), "page without an image")
+        assertEquals(0, pages(header + bytes(0xC0, 0x00, 0xF8, 0x28, 0x43, 0x44, 0x42)).single().images.size)
         assertRejected(header + bytes(0xC0, 0x00, 0xF8, 0x28, 0x43), "stream ends inside a page")
+    }
+
+    @Test
+    fun `scaled images and images off the page are not taken for raster pages`() {
+        val stream = valid(deltaRow = false)
+        val at = indexOf(stream, bytes(0xD1, 0x04, 0x00, 0x03, 0x00, 0xF8, 0x67))
+        stream[at + 1] = 8 // DestinationSize 8 x 3 for a 4 x 3 image
+        assertRejected(stream, "scaled")
+        val page = pages(valid(deltaRow = false)).single()
+        assertFailsWith<PclXlException> { page.compose(3, 3) }
+        assertFalse(page.images.isEmpty())
     }
 
     private fun indexOf(haystack: ByteArray, needle: ByteArray): Int =

@@ -23,7 +23,11 @@ import java.io.OutputStream
  * format carries it. The printer turns the back of a duplex sheet itself, as with PDF, so the faces are
  * never pre-rotated for it.
  */
-public class PclXlBackend(private val bandRows: Int = DEFAULT_BAND_ROWS) : Backend {
+public class PclXlBackend(
+    private val bandRows: Int = DEFAULT_BAND_ROWS,
+    /** False writes pure protocol class 2.0, without delta-row compression, for printers older than class 2.1. */
+    private val deltaRow: Boolean = true,
+) : Backend {
     override val format: DocumentFormat = DocumentFormat.PCLXL
 
     override fun write(job: BackendJob, out: OutputStream, progress: (JobEvent) -> Unit) {
@@ -40,7 +44,7 @@ public class PclXlBackend(private val bandRows: Int = DEFAULT_BAND_ROWS) : Backe
         val media = mediaSizeOf(sheet)
         val bytesPerLine = width * colorSpace.bytesPerPixel
 
-        PclXlWriter(out, raster.dpi).use { writer ->
+        PclXlWriter(out, raster.dpi, deltaRow).use { writer ->
             job.faces.forEachIndexed { index, face ->
                 progress(JobEvent.Preparing(page = index + 1, totalPages = job.faces.size))
                 // In a printer-duplex pass the faces alternate front and back; RasterFaces pads them into pairs.

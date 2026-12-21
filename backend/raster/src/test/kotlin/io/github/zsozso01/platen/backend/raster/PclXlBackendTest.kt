@@ -39,14 +39,21 @@ class PclXlBackendTest {
         raster = RasterProfile(colorTypes = listOf("sgray_8", "srgb_8"), resolutionsDpi = listOf(50)),
     )
 
-    private fun PclXlRasterPage.gray(x: Int, y: Int): Int = rows[y][x * colorSpace.bytesPerPixel].toInt() and 0xFF
+    /** A page as the printer would print it: the images composed on the white sheet. */
+    private class Decoded(val page: PclXlRasterPage, val widthPixels: Int, val heightPixels: Int) {
+        val rows: List<ByteArray> = page.compose(widthPixels, heightPixels)
+        val colorSpace get() = page.colorSpace
+        val resolutionDpi get() = page.resolutionDpi
+        fun gray(x: Int, y: Int): Int = rows[y][x * colorSpace.bytesPerPixel].toInt() and 0xFF
+        fun int(attribute: Int): Int? = page.beginPage.int(attribute)
+    }
 
-    private fun PclXlRasterPage.int(attribute: Int): Int? = beginPage.int(attribute)
-
-    private fun write(plan: PrintPlan, document: SyntheticDocument, pass: Pass = plan.passes.first(), events: MutableList<JobEvent> = mutableListOf()): List<PclXlRasterPage> {
+    private fun write(plan: PrintPlan, document: SyntheticDocument, pass: Pass = plan.passes.first(), events: MutableList<JobEvent> = mutableListOf()): List<Decoded> {
         val out = ByteArrayOutputStream()
         PclXlBackend(bandRows = 7).write(BackendJob(plan, document, SolidBlockRasterizer(), RasterFaces.build(plan, pass, ManualDuplexOptions())), out, events::add)
-        return PclXlReader(ByteArrayInputStream(out.toByteArray())).rasterPages()
+        val sheet = plan.layout.sheet
+        val dpi = plan.raster!!.dpi
+        return PclXlReader(ByteArrayInputStream(out.toByteArray())).rasterPages().map { Decoded(it, sheet.widthPixels(dpi), sheet.heightPixels(dpi)) }
     }
 
     private fun plan(pages: Int, settings: PrintSettings = PrintSettings(), caps: PrinterCapabilities = laser): Pair<PrintPlan, SyntheticDocument> {
@@ -137,7 +144,19 @@ class PclXlBackendTest {
         val (plan, doc) = plan(1, PrintSettings(paper = MediaSize.A5, color = ColorMode.MONOCHROME))
         val page = write(plan, doc).single()
         assertNull(page.int(0x25))
-        assertEquals(0x2F in page.beginPage.attributes, true)
+        assertEquals(0x2F in page.page.beginPage.attributes, true)
+    }
+
+    @Test
+    fun `blank faces send no image, and the class 2_0 switch avoids delta rows`() {
+        val (plan, doc) = plan(1, PrintSettings(sides = Sides.TWO_SIDED_LONG_EDGE, color = ColorMode.MONOCHROME))
+        val pages = write(plan, doc)
+        assertTrue(pages[1].page.images.isEmpty(), "the padding back is an empty page")
+        val out = ByteArrayOutputStream()
+        PclXlBackend(deltaRow = false).write(BackendJob(plan, doc, SolidBlockRasterizer(), RasterFaces.build(plan, plan.passes.first(), ManualDuplexOptions())), out) {}
+        assertTrue(String(out.toByteArray(), 0, 20, Charsets.ISO_8859_1).startsWith(") HP-PCL XL;2;0;"))
+        val decoded = PclXlReader(ByteArrayInputStream(out.toByteArray())).rasterPages()
+        assertEquals(2, decoded.size)
     }
 
     @Test
