@@ -55,6 +55,25 @@ From the Android emulator the host machine is `10.0.2.2`, so in the app choose *
 (`testing/fake-printer/fake-printer-job-N.pwg`, git-ignored) so you can inspect exactly what a printer would
 receive. A PWG Raster file can be checked with any independent decoder.
 
+### Against a virtual AirPrint printer
+
+CUPS's `ippeveprinter` (Debian/Ubuntu package `cups-ipp-utils`) behaves like an AirPrint printer: it
+announces itself over Bonjour with the `_universal` subtype and a `URF` TXT key, and with `-k` keeps every job
+it receives. On a Linux machine with Avahi running:
+
+```bash
+ippeveprinter -v -k -2 -p 8631 -d ~/ipp-jobs -r _universal -M Platen -m "Test Printer" \
+  -f image/urf,image/pwg-raster "Platen Test"
+```
+
+It then shows up in *Add printer* under the printers on your network, marked *AirPrint*. Leave
+`application/pdf` out of `-f` to make Platen (and an iPhone) send raster. Without the phone, the opt-in
+`LivePrinterTest` probes it and prints a two-sided job in each raster format it lists:
+
+```bash
+PLATEN_LIVE_IPP=ipp://<that-machine>:8631/ipp/print ./gradlew :route:ipp:test --tests '*LivePrinterTest*' -i
+```
+
 ### USB without a printer
 
 An emulator has no USB host, so the USB stack is tested in plain JVM tests: `testing:usb` simulates a USB
