@@ -5,31 +5,42 @@ import java.io.IOException
 import java.io.OutputStream
 
 /**
- * Streams a PCL XL (PCL 6) document made of raster pages: per page one image as large as the page,
- * placed at its top left corner at one pixel per user unit, so the printer prints each pixel where the
- * rasterizer put it.
+ * Streams a PCL XL (PCL 6) document made of raster pages. Each page is the sheet's pixels at one pixel per
+ * user unit, so the printer prints each pixel where the rasterizer put it; white is not sent at all.
  *
- * The stream is written from HP's *PCL XL Feature Reference, Protocol Class 2.0*:
+ * The stream is written from HP's *PCL XL Feature Reference* (protocol class 2.0, plus the class 2.1
+ * `eDeltaRowCompression` when [deltaRow] is on):
  *
  * ```
- * ) HP-PCL XL;2;0;Comment Platen<LF>
+ * ) HP-PCL XL;2;1;Comment Platen<LF>
  * BeginSession   UnitsPerMeasure = dpi x dpi, Measure = eInch, ErrorReport = eErrorPage
  * OpenDataSource SourceType = eDefaultDataSource, DataOrg = eBinaryLowByteFirst
  *   BeginPage    Orientation = ePortraitOrientation, MediaSize | CustomMediaSize, SimplexPageMode | DuplexPageMode + DuplexPageSide
- *     SetColorSpace, SetROP (source copy), SetCursor (0, 0)
- *     BeginImage ColorMapping = eDirectPixel, ColorDepth = e8Bit, SourceWidth, SourceHeight, DestinationSize
- *       ReadImage StartLine, BlockHeight, CompressMode = eRLECompression, followed by the block's data
- *       ...
- *     EndImage
+ *     SetColorSpace, SetROP (source copy)
+ *     for every band of rows that is not all white:
+ *       SetCursor (0, first row of the band)
+ *       BeginImage ColorMapping = eDirectPixel, ColorDepth = e8Bit, SourceWidth, SourceHeight, DestinationSize
+ *         ReadImage StartLine = 0, BlockHeight = band height, CompressMode = eRLECompression | eDeltaRowCompression
+ *       EndImage
  *   EndPage
  * CloseDataSource
  * EndSession
  * ```
  *
- * Every image row is padded to a multiple of four bytes, then each block of rows is compressed with the
- * run-length encoding PCL XL calls `eRLECompression` (PackBits). Runs never cross a row, so a decoder
- * that decompresses row by row and one that decompresses the whole block read the same pixels. Memory use
- * is one block of rows. Usage:
+ * **Bands.** The page starts white and the images are painted with the source-copy ROP, so rows that are
+ * all white need not be sent. Consecutive rows that are not white, with white gaps shorter than
+ * [MIN_WHITE_GAP] rows folded in, form one band of at most [bandRows] rows, sent as one image with exactly
+ * one `ReadImage` block. One block per image means the delta-row seed (zero at the start of the image's
+ * data) never has to carry over from one block to the next, so nothing depends on how a printer handles
+ * that.
+ *
+ * **Compression.** Every image row is padded to a multiple of four bytes. A band is compressed with
+ * `eRLECompression` (PackBits, runs never crossing a row) and, when [deltaRow] is on, also with
+ * `eDeltaRowCompression`, and the smaller is sent. Delta rows make repeated and nearly repeated rows almost
+ * free; PackBits wins on a band's first rows and on noise. With [deltaRow] off the stream is pure
+ * protocol class 2.0, for printers older than class 2.1.
+ *
+ * Memory use is one band of rows and its two encodings. Usage:
  *
  * ```
  * PclXlWriter(out, resolutionDpi = 600).use { w ->
@@ -45,21 +56,27 @@ import java.io.OutputStream
 public class PclXlWriter(
     private val out: OutputStream,
     private val resolutionDpi: Int,
-    private val blockRows: Int = DEFAULT_BLOCK_ROWS,
+    private val deltaRow: Boolean = true,
+    private val bandRows: Int = DEFAULT_BAND_ROWS,
 ) : Closeable {
     private val token = ByteArrayBuilder(256)
-    private val block = ByteArrayBuilder()
+    private val rle = ByteArrayBuilder()
+    private val delta = ByteArrayBuilder()
     private var sessionOpen = false
     private var page: PclXlPage? = null
-    private var paddedLine = ByteArray(0)
     private var linesWritten = 0
-    private var blockStart = 0
-    private var blockLines = 0
     private var closed = false
+
+    // The band being collected: padded rows, the page row of its first row, and white rows seen after it.
+    private var band = ByteArray(0)
+    private var paddedBytes = 0
+    private var bandStart = 0
+    private var bandLines = 0
+    private var whiteRun = 0
 
     init {
         require(resolutionDpi in 1..MAX_DIMENSION) { "Resolution $resolutionDpi dpi is outside 1..$MAX_DIMENSION" }
-        require(blockRows in 1..MAX_DIMENSION) { "Block of $blockRows rows is outside 1..$MAX_DIMENSION" }
+        require(bandRows in 1..MAX_DIMENSION) { "Band of $bandRows rows is outside 1..$MAX_DIMENSION" }
     }
 
     @Throws(IOException::class)
@@ -90,23 +107,15 @@ public class PclXlWriter(
         op(PclXl.Op.SET_COLOR_SPACE)
         ubyte(PclXl.Enum.ROP_SOURCE_COPY, PclXl.Attr.ROP3)
         op(PclXl.Op.SET_ROP)
-        sint16Xy(0, 0, PclXl.Attr.POINT)
-        op(PclXl.Op.SET_CURSOR)
-
-        ubyte(PclXl.Enum.DIRECT_PIXEL, PclXl.Attr.COLOR_MAPPING)
-        ubyte(PclXl.Enum.COLOR_DEPTH_8, PclXl.Attr.COLOR_DEPTH)
-        uint16(page.widthPixels, PclXl.Attr.SOURCE_WIDTH)
-        uint16(page.heightPixels, PclXl.Attr.SOURCE_HEIGHT)
-        uint16Xy(page.widthPixels, page.heightPixels, PclXl.Attr.DESTINATION_SIZE)
-        op(PclXl.Op.BEGIN_IMAGE)
         flushTokens()
 
         this.page = page
-        paddedLine = ByteArray(PclXl.paddedRowBytes(page.bytesPerLine))
+        paddedBytes = PclXl.paddedRowBytes(page.bytesPerLine)
+        val rows = minOf(bandRows, page.heightPixels)
+        if (band.size < rows * paddedBytes) band = ByteArray(rows * paddedBytes)
         linesWritten = 0
-        blockStart = 0
-        blockLines = 0
-        block.reset()
+        bandLines = 0
+        whiteRun = 0
     }
 
     /** Writes the next row, exactly `page.bytesPerLine` bytes. */
@@ -115,20 +124,26 @@ public class PclXlWriter(
         val p = checkNotNull(page) { "startPage() was not called" }
         require(line.size == p.bytesPerLine) { "Line is ${line.size} bytes, expected ${p.bytesPerLine}" }
         check(linesWritten < p.heightPixels) { "More lines than the declared height ${p.heightPixels}" }
-        System.arraycopy(line, 0, paddedLine, 0, line.size)
-        // The padding bytes stay zero: they are never painted.
-        encodeRow(paddedLine, block)
-        linesWritten++
-        blockLines++
-        if (blockLines == blockRows) flushBlock()
+        val row = linesWritten++
+        if (isWhite(line)) {
+            whiteRun++
+            if (bandLines > 0 && whiteRun >= MIN_WHITE_GAP) flushBand()
+            return
+        }
+        if (bandLines > 0 && whiteRun > 0) {
+            // A short white gap stays inside the band: a new image would cost more than the white rows.
+            val whiteRow = ByteArray(p.bytesPerLine) { WHITE }
+            repeat(whiteRun) { addToBand(whiteRow, row - whiteRun + it) }
+        }
+        whiteRun = 0
+        addToBand(line, row)
     }
 
     @Throws(IOException::class)
     public fun endPage() {
         val p = checkNotNull(page) { "startPage() was not called" }
         check(linesWritten == p.heightPixels) { "Page has $linesWritten lines but the header says ${p.heightPixels}" }
-        flushBlock()
-        op(PclXl.Op.END_IMAGE)
+        flushBand()
         op(PclXl.Op.END_PAGE)
         flushTokens()
         page = null
@@ -149,7 +164,7 @@ public class PclXlWriter(
     }
 
     private fun beginSession() {
-        out.write(PclXl.STREAM_HEADER.toByteArray(Charsets.US_ASCII))
+        out.write((if (deltaRow) PclXl.STREAM_HEADER_2_1 else PclXl.STREAM_HEADER).toByteArray(Charsets.US_ASCII))
         uint16Xy(resolutionDpi, resolutionDpi, PclXl.Attr.UNITS_PER_MEASURE)
         ubyte(PclXl.Enum.MEASURE_INCH, PclXl.Attr.MEASURE)
         ubyte(PclXl.Enum.ERROR_PAGE, PclXl.Attr.ERROR_REPORT)
@@ -160,19 +175,47 @@ public class PclXlWriter(
         sessionOpen = true
     }
 
-    private fun flushBlock() {
-        if (blockLines == 0) return
-        uint16(blockStart, PclXl.Attr.START_LINE)
-        uint16(blockLines, PclXl.Attr.BLOCK_HEIGHT)
-        ubyte(PclXl.Enum.RLE_COMPRESSION, PclXl.Attr.COMPRESS_MODE)
+    private fun addToBand(line: ByteArray, row: Int) {
+        if (bandLines == bandRows) flushBand()
+        if (bandLines == 0) bandStart = row
+        val offset = bandLines * paddedBytes
+        System.arraycopy(line, 0, band, offset, line.size)
+        // The padding bytes are never painted; zero keeps them cheap in both encodings.
+        band.fill(0, offset + line.size, offset + paddedBytes)
+        bandLines++
+    }
+
+    private fun flushBand() {
+        if (bandLines == 0) return
+        val p = checkNotNull(page)
+        rle.reset()
+        for (r in 0 until bandLines) encodeRow(band, r * paddedBytes, paddedBytes, rle)
+        val useDelta = deltaRow && encodeDeltaBand(band, bandLines, paddedBytes, delta) && delta.size < rle.size
+        val data = if (useDelta) delta else rle
+
+        sint16Xy(0, bandStart, PclXl.Attr.POINT)
+        op(PclXl.Op.SET_CURSOR)
+        ubyte(PclXl.Enum.DIRECT_PIXEL, PclXl.Attr.COLOR_MAPPING)
+        ubyte(PclXl.Enum.COLOR_DEPTH_8, PclXl.Attr.COLOR_DEPTH)
+        uint16(p.widthPixels, PclXl.Attr.SOURCE_WIDTH)
+        uint16(bandLines, PclXl.Attr.SOURCE_HEIGHT)
+        uint16Xy(p.widthPixels, bandLines, PclXl.Attr.DESTINATION_SIZE)
+        op(PclXl.Op.BEGIN_IMAGE)
+        uint16(0, PclXl.Attr.START_LINE)
+        uint16(bandLines, PclXl.Attr.BLOCK_HEIGHT)
+        ubyte(if (useDelta) PclXl.Enum.DELTA_ROW_COMPRESSION else PclXl.Enum.RLE_COMPRESSION, PclXl.Attr.COMPRESS_MODE)
         op(PclXl.Op.READ_IMAGE)
         token.write(PclXl.Tag.DATA_LENGTH)
-        le32(block.size)
+        le32(data.size)
         flushTokens()
-        out.write(block.buffer, 0, block.size)
-        block.reset()
-        blockStart += blockLines
-        blockLines = 0
+        out.write(data.buffer, 0, data.size)
+        op(PclXl.Op.END_IMAGE)
+        bandLines = 0
+    }
+
+    private fun isWhite(line: ByteArray): Boolean {
+        for (b in line) if (b != WHITE) return false
+        return true
     }
 
     // --- tokens ---------------------------------------------------------------------------------------
@@ -233,13 +276,27 @@ public class PclXlWriter(
     }
 
     public companion object {
-        /** Image rows per `ReadImage` block: small enough for printers with little memory, large enough to keep the overhead negligible. */
-        public const val DEFAULT_BLOCK_ROWS: Int = 64
+        /**
+         * Rows per band, and so per image and per `ReadImage` block: enough to spread a band's first row,
+         * which delta rows encode against zero, over many repeated rows; small enough that a block stays at a
+         * few megabytes even at 600 dpi in colour.
+         */
+        public const val DEFAULT_BAND_ROWS: Int = 128
 
-        /** The largest width, height or resolution: the attributes that carry them are 16-bit. */
-        public const val MAX_DIMENSION: Int = 0xFFFF
+        /** White rows that end a band. A shorter white gap is sent inside the band, which is cheaper than a new image. */
+        public const val MIN_WHITE_GAP: Int = 4
 
+        /** The largest width, height or resolution: image sizes are 16-bit, and the cursor that places a band is signed 16-bit. */
+        public const val MAX_DIMENSION: Int = 0x7FFF
+
+        private const val WHITE: Byte = -1
         private const val MAX_RUN = 128
+
+        /** Largest delta-row command run: three bits of count, 1 to 8 bytes. */
+        private const val MAX_DELTA_RUN = 8
+
+        /** Offsets from 31 on continue in extra bytes. */
+        private const val DELTA_OFFSET_ESCAPE = 31
 
         /**
          * PackBits, the run-length encoding of `eRLECompression`, of one padded row: a control byte `n` of 0
@@ -247,9 +304,9 @@ public class PclXlWriter(
          * one byte repeated `1 - n` times (2 to 128). Control -128 is never written. Runs of two equal bytes
          * inside a literal sequence are kept literal, since splitting them would not make the row shorter.
          */
-        internal fun encodeRow(row: ByteArray, out: ByteArrayBuilder) {
-            val n = row.size
-            var i = 0
+        internal fun encodeRow(row: ByteArray, from: Int, length: Int, out: ByteArrayBuilder) {
+            val n = from + length
+            var i = from
             while (i < n) {
                 // A run of at least three equal bytes is worth a repeat code.
                 var run = 1
@@ -270,6 +327,59 @@ public class PclXlWriter(
                 out.write(count - 1)
                 out.write(row, start, count)
             }
+        }
+
+        internal fun encodeRow(row: ByteArray, out: ByteArrayBuilder) = encodeRow(row, 0, row.size, out)
+
+        /**
+         * Delta-row encoding (`eDeltaRowCompression`) of [rows] padded rows of [length] bytes, each against
+         * the row before it; the first against a seed row of zeros. Each row is a two-byte length, low byte
+         * first, followed by commands: a command byte holds the count of bytes to replace less one in its top
+         * three bits (1 to 8 bytes) and the offset from the end of the previous replacement in its low five;
+         * an offset of 31 or more continues in further bytes, each 255 adding 255 and the first smaller byte
+         * ending it; the replacement bytes follow. An unchanged row is a length of zero.
+         *
+         * Returns false, leaving [out] incomplete, when a row's commands would not fit the two-byte length.
+         */
+        internal fun encodeDeltaBand(band: ByteArray, rows: Int, length: Int, out: ByteArrayBuilder): Boolean {
+            out.reset()
+            val zero = ByteArray(length)
+            for (r in 0 until rows) {
+                val cur = r * length
+                val seed = if (r == 0) zero else band
+                val seedFrom = if (r == 0) 0 else cur - length
+                val lengthAt = out.size
+                out.write(0)
+                out.write(0)
+                var pos = 0 // first byte not yet covered by a replacement
+                var i = 0
+                while (i < length) {
+                    if (band[cur + i] == seed[seedFrom + i]) {
+                        i++
+                        continue
+                    }
+                    val start = i
+                    while (i < length && i - start < MAX_DELTA_RUN && band[cur + i] != seed[seedFrom + i]) i++
+                    val count = i - start
+                    val offset = start - pos
+                    out.write(((count - 1) shl 5) or minOf(offset, DELTA_OFFSET_ESCAPE))
+                    if (offset >= DELTA_OFFSET_ESCAPE) {
+                        var rest = offset - DELTA_OFFSET_ESCAPE
+                        while (rest >= 255) {
+                            out.write(255)
+                            rest -= 255
+                        }
+                        out.write(rest)
+                    }
+                    out.write(band, cur + start, count)
+                    pos = i
+                }
+                val rowBytes = out.size - lengthAt - 2
+                if (rowBytes > 0xFFFF) return false
+                out.patch(lengthAt, rowBytes and 0xFF)
+                out.patch(lengthAt + 1, rowBytes ushr 8)
+            }
+            return true
         }
     }
 }

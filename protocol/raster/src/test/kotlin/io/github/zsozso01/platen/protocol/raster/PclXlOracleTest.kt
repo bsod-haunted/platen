@@ -20,6 +20,7 @@ import kotlin.test.assertTrue
 class PclXlOracleTest {
     private companion object {
         const val MAX_COLOUR_ROUNDING = 2
+        const val MAX_SIZE_ROUNDING = 3
     }
 
     private val gpcl6: String? = System.getenv("PLATEN_GPCL6")?.takeIf { it.isNotBlank() }
@@ -62,25 +63,34 @@ class PclXlOracleTest {
         return generateSequence(1) { it + 1 }.map { File(work, "page-$it.pnm") }.takeWhile { it.exists() }.map(::readPnm).toList()
     }
 
-    /** A deterministic page with gradients, hard edges, noise and white space. */
+    /**
+     * A deterministic page made to exercise every path of the writer: white bands and short white gaps,
+     * flat areas and repeated rows (delta rows win), gradients and noise (PackBits wins), hard edges, and a
+     * block of "text" whose rows differ in a few bytes.
+     */
     private fun pixels(page: PclXlPage, seed: Int): List<ByteArray> {
         val random = kotlin.random.Random(seed)
         val bpp = page.colorSpace.bytesPerPixel
-        return List(page.heightPixels) { y ->
+        val h = page.heightPixels
+        return List(h) { y ->
             ByteArray(page.bytesPerLine) { i ->
                 val x = i / bpp
                 val c = i % bpp
                 when {
                     y < 20 || x < 20 -> 0xFF // white border
+                    y in h / 5 until h / 5 + 40 -> 0xFF // a white band
+                    y in h / 5 + 60 until h / 5 + 62 -> 0xFF // a short white gap
                     y % 97 < 3 -> 0 // black rules
+                    y < h / 3 -> 0x40 + 30 * c + seed // a flat block
+                    y < h / 2 -> if ((x / 7 + y / 11 + seed) % 5 == 0 && (x + y) % 3 != 0) 0x10 * (c + 1) else 0xFF // sparse "text"
                     x in 200..260 -> random.nextInt(256) // noise
-                    else -> (x * (c + 1) + y * (2 - c % 2) + seed * 40) and 0xFF
+                    else -> (x * (c + 1) + y * (2 - c % 2) + seed * 40) and 0xFF // gradients
                 }.toByte()
             }
         }
     }
 
-    private fun check(space: PclXlColorSpace, media: PclXlMediaSize, widthIn: Double, heightIn: Double, dpi: Int) {
+    private fun check(space: PclXlColorSpace, media: PclXlMediaSize, widthIn: Double, heightIn: Double, dpi: Int, deltaRow: Boolean = true) {
         val gpcl6 = gpcl6 ?: return
         val work = createTempDirectory("platen-gpcl6").toFile()
         try {
@@ -89,21 +99,28 @@ class PclXlOracleTest {
             val pages = (1..2).map { n ->
                 val page = PclXlPage(width, height, space, media, if (n == 1) null else PclXlDuplex(shortEdge = false, back = false))
                 page to pixels(page, n)
-            }
+            } + listOf(PclXlPage(width, height, space, media) to List(height) { ByteArray(width * space.bytesPerPixel) { -1 } })
             val out = ByteArrayOutputStream()
-            PclXlWriter(out, dpi).use { w ->
+            PclXlWriter(out, dpi, deltaRow = deltaRow).use { w ->
                 for ((page, rows) in pages) {
                     w.startPage(page)
                     rows.forEach(w::writeLine)
                     w.endPage()
                 }
             }
-            val rendered = render(gpcl6, out.toByteArray(), if (space == PclXlColorSpace.GRAY) "pgmraw" else "ppmraw", dpi, work)
+            val stream = out.toByteArray()
+            // Make sure the stream took the paths this check is meant to cover.
+            val modes = PclXlReader(stream.inputStream()).let { r -> generateSequence { r.nextOperator() }.filter { it.code == PclXl.Op.READ_IMAGE }.map { it.int(PclXl.Attr.COMPRESS_MODE) }.toSet() }
+            assertTrue(PclXl.Enum.RLE_COMPRESSION in modes, "no RLE block")
+            assertEquals(deltaRow, PclXl.Enum.DELTA_ROW_COMPRESSION in modes, "delta-row blocks: $modes")
+
+            val rendered = render(gpcl6, stream, if (space == PclXlColorSpace.GRAY) "pgmraw" else "ppmraw", dpi, work)
             assertEquals(pages.size, rendered.size, "page count")
             for ((index, image) in rendered.withIndex()) {
                 val (page, rows) = pages[index]
-                // The rendered page is the paper's size at the same resolution, give or take a rounding pixel.
-                assertTrue(abs(image.width - width) <= 1 && abs(image.height - height) <= 1, "page ${index + 1} rendered as ${image.width}x${image.height}, expected ${width}x$height")
+                // The rendered page is the paper's size at the same resolution, give or take the rounding of GhostPCL's own
+                // paper table (A4 at 600 dpi comes out a pixel or two smaller); pixels past its edge are clipped, as on paper.
+                assertTrue(abs(image.width - width) <= MAX_SIZE_ROUNDING && abs(image.height - height) <= MAX_SIZE_ROUNDING, "page ${index + 1} rendered as ${image.width}x${image.height}, expected ${width}x$height")
                 var worst = 0
                 for (y in 0 until minOf(height, image.height)) {
                     for (x in 0 until minOf(width, image.width)) {
@@ -130,4 +147,11 @@ class PclXlOracleTest {
 
     @Test
     fun `gpcl6 renders a custom paper size pixel for pixel`() = check(PclXlColorSpace.GRAY, PclXlMediaSize.Custom(5.8268f, 8.2677f), 5.8268, 8.2677, 150)
+
+    @Test
+    fun `gpcl6 renders a protocol class 2_0 stream without delta rows pixel for pixel`() =
+        check(PclXlColorSpace.RGB, PclXlMediaSize.Standard(PclXlMediaSize.Named.A4), 8.2677, 11.6929, 60, deltaRow = false)
+
+    @Test
+    fun `gpcl6 renders 600 dpi grey A4 pixel for pixel`() = check(PclXlColorSpace.GRAY, PclXlMediaSize.Standard(PclXlMediaSize.Named.A4), 8.2677, 11.6929, 600)
 }

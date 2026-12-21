@@ -2,8 +2,9 @@ package io.github.zsozso01.platen.protocol.raster
 
 /**
  * The byte values of PCL XL (PCL 6) that Platen writes and reads, as given in HP's *PCL XL Feature
- * Reference, Protocol Class 2.0*. Only the subset needed for raster pages is listed: a session, pages,
- * a colour space, and one image per page sent with `BeginImage` / `ReadImage` / `EndImage`.
+ * Reference*: protocol class 2.0, and the delta-row compression of class 2.1. Only the subset needed for
+ * raster pages is listed: a session, pages, a colour space, and images sent with `BeginImage` / `ReadImage` /
+ * `EndImage`.
  *
  * A PCL XL stream is an ASCII stream header line followed by binary tokens. Every operator is preceded
  * by its attributes, and every attribute is a typed value followed by the attribute's id, so
@@ -16,6 +17,9 @@ public object PclXl {
      * says how multi-byte values are ordered; the free text after the last `;` is a comment.
      */
     public const val STREAM_HEADER: String = ") HP-PCL XL;2;0;Comment Platen\n"
+
+    /** The same for protocol class 2.1, which adds `eDeltaRowCompression`. */
+    public const val STREAM_HEADER_2_1: String = ") HP-PCL XL;2;1;Comment Platen\n"
 
     /** The PJL `ENTER LANGUAGE` name and the IPP `document-format` of a PCL XL stream. */
     public const val MIME_TYPE: String = "application/vnd.hp-pclxl"
@@ -139,6 +143,7 @@ public object PclXl {
         const val COLOR_DEPTH_8 = 2
         const val NO_COMPRESSION = 0
         const val RLE_COMPRESSION = 1
+        const val DELTA_ROW_COMPRESSION = 3
 
         /** `ROP3` value that copies the source to the page unchanged. */
         const val ROP_SOURCE_COPY = 204

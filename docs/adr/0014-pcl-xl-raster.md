@@ -13,9 +13,14 @@ written from the specification. The free interpreter, GhostPCL, is AGPL (ADR 000
 ## Decision
 
 Platen writes PCL XL only as raster pages, on the same banded rasteriser the other raster backends use: one
-session at the job's resolution (`UnitsPerMeasure` = dpi), and per face one page holding one 8-bit grey or RGB
-image as large as the sheet, placed at the top left at one pixel per user unit. Image rows are padded to four
-bytes and sent in blocks of 64 rows with `eRLECompression` (PackBits), runs never crossing a row. Paper sizes
+session at the job's resolution (`UnitsPerMeasure` = dpi), and per face one page whose 8-bit grey or RGB pixels
+are painted at one pixel per user unit with the source-copy ROP. White is not sent: the page starts white, so
+only bands of rows that are not all white (short white gaps folded in, at most 128 rows) become images, each
+placed by `SetCursor` and sent as exactly one `ReadImage` block. Rows are padded to four bytes; each band is
+compressed with `eRLECompression` (PackBits, runs never crossing a row) and with `eDeltaRowCompression`, and the
+smaller goes out. Delta rows are protocol class 2.1, so the stream header says `2;1`; a switch in the backend
+writes pure class 2.0 (PackBits only) for older printers. One block per image means the delta seed, zero at the
+start of an image, never has to carry over between blocks. Paper sizes
 PCL XL names (Letter, Legal, A4, Executive, Ledger, A3) are sent by name, others as `CustomMediaSize` in inches.
 Printer duplex is `DuplexPageMode` and `DuplexPageSide`; the printer turns the back itself, so the planner
 applies no PWG back-side transform. Copies, trays and output bins stay in the PJL header or IPP attributes, so a
@@ -32,8 +37,11 @@ assumed; a wrong resolution only costs sharpness, since the image is scaled to t
 * Laser printers that speak only PCL can print every document Platen can render, with all the layout settings
   the raster route offers.
 * Pages are images, so files are larger than vector PCL and text is not sharper than the chosen resolution.
-  RLE keeps white space cheap; DeltaRow (protocol class 2.1) or JPEG could shrink photos later.
+  Skipping white and delta rows keep documents small; photos stay large, since only lossless compression is
+  used. JPEG (`eJPEGCompression`) could shrink them, at the price of artefacts on text and an own JPEG encoder
+  (Android has no `javax.imageio`).
 * **Not yet tested on a printer.** The writer is checked byte for byte against the feature reference, round-trip
   tested by Platen's own reader, and rendered pixel for pixel (within one level of colour rounding) by GhostPCL,
   run only as an external tool (`PLATEN_GPCL6`, see DEVELOPMENT.md). Real firmware may be stricter about
-  details GhostPCL forgives, such as the error report mode or custom paper sizes.
+  details GhostPCL forgives, such as the error report mode, custom paper sizes or many images on one page. A
+  printer set to skip blank pages would drop the empty padding back of a duplex job, which carries no image.

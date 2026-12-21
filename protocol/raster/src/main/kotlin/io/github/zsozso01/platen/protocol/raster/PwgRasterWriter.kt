@@ -161,6 +161,12 @@ internal class ByteArrayBuilder(initial: Int = 4096) {
         size += length
     }
 
+    /** Overwrites a byte already written, such as a length that is known only after what follows it. */
+    fun patch(index: Int, b: Int) {
+        require(index in 0 until size) { "No byte $index in a buffer of $size" }
+        buffer[index] = b.toByte()
+    }
+
     private fun ensure(extra: Int) {
         if (size + extra > buffer.size) buffer = buffer.copyOf(maxOf(buffer.size * 2, size + extra))
     }
