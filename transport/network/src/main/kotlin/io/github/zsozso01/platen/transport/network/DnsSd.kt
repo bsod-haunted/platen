@@ -29,11 +29,19 @@ public data class DiscoveredPrinter(
     val duplex: Boolean?,
     /** The `pdl` TXT value: MIME types the printer accepts. A hint only; IPP is authoritative. */
     val formats: List<String>,
+    /**
+     * The `URF` TXT value split into its keywords (`V1.4`, `W8`, `RS600`, ...). Present only on printers that
+     * take Apple Raster, which is what AirPrint requires; empty when absent or `none`. A hint only, like [formats].
+     */
+    val urf: List<String> = emptyList(),
     /** The service is `_ipps._tcp`: it needs an encrypted connection. */
     val secure: Boolean,
 ) {
     /** What to type into [PrinterAddress.parse]. */
     public val address: String get() = "${if (secure) "ipps" else "ipp"}://${if (host.contains(':')) "[$host]" else host}:$port$path"
+
+    /** The printer says it takes Apple Raster (a `URF` TXT key that is not `none`): an AirPrint printer. */
+    public val airPrint: Boolean get() = urf.isNotEmpty()
 }
 
 /** Interprets `_ipp._tcp` / `_ipps._tcp` services (Bonjour Printing spec, PWG 5100.14). */
@@ -58,6 +66,7 @@ public object DnsSdPrinters {
             color = flag(txt["color"]),
             duplex = flag(txt["duplex"]),
             formats = txt["pdl"]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty(),
+            urf = txt["urf"]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.takeUnless { it.singleOrNull().equals("none", ignoreCase = true) }.orEmpty(),
             secure = service.secure,
         )
     }
