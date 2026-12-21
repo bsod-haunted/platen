@@ -138,7 +138,11 @@ fun AddPrinterDialog(
                     ) {
                         Text(printer.name, style = MaterialTheme.typography.titleMedium, color = if (printer.secure) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
                         Text(
-                            if (printer.secure) stringResource(R.string.add_nearby_encrypted) else printer.host,
+                            when {
+                                printer.secure -> stringResource(R.string.add_nearby_encrypted)
+                                printer.airPrint -> stringResource(R.string.add_nearby_airprint, printer.host)
+                                else -> printer.host
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
