@@ -1,8 +1,10 @@
 package io.github.zsozso01.platen.route.pjl
 
+import io.github.zsozso01.platen.core.engine.Decision
 import io.github.zsozso01.platen.core.engine.PlanningException
 import io.github.zsozso01.platen.core.engine.PrintPlanner
 import io.github.zsozso01.platen.core.engine.PrinterJobSettings
+import io.github.zsozso01.platen.core.engine.SettingKind
 import io.github.zsozso01.platen.core.model.CapabilityKey
 import io.github.zsozso01.platen.core.model.ColorMode
 import io.github.zsozso01.platen.core.model.DocumentFormat
@@ -152,6 +154,33 @@ class PjlMappingTest {
         assertEquals(DocumentFormat.URF, plan.format)
         assertEquals("sgray_8", plan.raster?.pwgType)
         assertEquals(600, plan.raster?.dpi)
+    }
+
+    @Test
+    fun `uncollated copies to a URF-only printer are made by Platen`() {
+        // No PJL job header goes with a URF job on the classic USB interface, so the printer never learns a
+        // copy count, even when PJL lists COPIES.
+        val caps = PjlCapabilityMapper.map(
+            Ieee1284DeviceId.parse("MFG:Acme;CMD:URF,PJL;MDL:Mono 1;CLS:PRINTER;"),
+            emptyList(),
+            vars("COPIES=1 [2 RANGE]", "1", "999"),
+        )
+        assertEquals(1, caps.maxCopies)
+        val plan = PrintPlanner.plan(SyntheticDocument.a4Pages(2), PrintSettings(copies = 3, collate = false), caps)
+        assertEquals(DocumentFormat.URF, plan.format)
+        assertEquals(Decision.Outcome.BY_APP, plan.decisions.single { it.setting == SettingKind.COPIES }.outcome)
+        assertEquals(6, plan.passes.sumOf { it.faces.size }, "every page is sent once per copy")
+        assertEquals(1, plan.printer.copies, "the printer is asked for no copies of its own")
+    }
+
+    @Test
+    fun `a printer that also takes PDF keeps the copy count PJL reports`() {
+        val caps = PjlCapabilityMapper.map(
+            Ieee1284DeviceId.parse("MFG:Acme;MDL:Both;CMD:PDF,URF,PJL;CLS:PRINTER;"),
+            emptyList(),
+            vars("COPIES=1 [2 RANGE]", "1", "999"),
+        )
+        assertEquals(999, caps.maxCopies)
     }
 
     @Test

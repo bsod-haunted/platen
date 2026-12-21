@@ -93,7 +93,8 @@ internal object PjlCapabilityMapper {
         // Only when URF is what every raster job goes out as: a printer that also takes PDF is given no
         // black-and-white assumption it never made.
         var raster: RasterProfile? = null
-        if (DocumentFormat.URF in formats && DocumentFormat.PDF !in formats) {
+        val urfOnly = DocumentFormat.URF in formats && DocumentFormat.PDF !in formats
+        if (urfOnly) {
             val colorReported = renderModes.isNotEmpty() || urfHint.colorTypes.isNotEmpty()
             val colorTypes = when {
                 urfHint.colorTypes.isNotEmpty() -> urfHint.colorTypes
@@ -133,6 +134,11 @@ internal object PjlCapabilityMapper {
 
         provenance[CapabilityKey.MARGINS] = Provenance.ASSUMED
 
+        // Copies: a URF job on the classic USB interface goes out with no PJL job header, so nothing tells
+        // the printer a copy count and it prints the pages once. With a maximum of one copy the planner has
+        // Platen send the pages again for every copy, collated or not; that is correct on any connection.
+        val maxCopies = if (urfOnly) 1 else copiesRange?.last
+
         return PrinterCapabilities(
             formats = formats,
             sides = sides,
@@ -143,7 +149,7 @@ internal object PjlCapabilityMapper {
             defaultMedia = currentPaper,
             trays = trays,
             outputBins = allowed("OUTBIN"),
-            maxCopies = copiesRange?.last,
+            maxCopies = maxCopies,
             supportsPageRanges = false,
             orientations = setOf(Orientation.PORTRAIT, Orientation.LANDSCAPE),
             unprintableMargins = ASSUMED_MARGINS,
