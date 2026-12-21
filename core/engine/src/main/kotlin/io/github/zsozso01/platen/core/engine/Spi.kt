@@ -51,6 +51,15 @@ public interface RasterSide : Closeable {
  */
 public interface SideRasterizer : Closeable {
     public fun rasterize(side: Side, sheet: MediaSize, dpi: Int, format: RasterPixelFormat): RasterSide
+
+    public companion object {
+        /**
+         * Rows per band, for the rasterizer and the backends that read from it alike. The Android
+         * rasterizer draws the whole side once for every band it renders, so a backend reading fewer rows
+         * at a time makes it draw every page more often than needed.
+         */
+        public const val BAND_ROWS: Int = 256
+    }
 }
 
 /** A page-description-language writer: turns the planned job into bytes in one [format]. */

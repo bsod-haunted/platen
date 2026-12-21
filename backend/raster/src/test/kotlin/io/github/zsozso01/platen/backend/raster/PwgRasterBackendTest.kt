@@ -6,9 +6,14 @@ import io.github.zsozso01.platen.core.engine.Pass
 import io.github.zsozso01.platen.core.engine.PrintPlan
 import io.github.zsozso01.platen.core.engine.PrintPlanner
 import io.github.zsozso01.platen.core.engine.RasterFaces
+import io.github.zsozso01.platen.core.engine.RasterPixelFormat
+import io.github.zsozso01.platen.core.engine.RasterSide
+import io.github.zsozso01.platen.core.engine.SideRasterizer
+import io.github.zsozso01.platen.core.layout.Side
 import io.github.zsozso01.platen.core.model.ColorMode
 import io.github.zsozso01.platen.core.model.DocumentFormat
 import io.github.zsozso01.platen.core.model.JobEvent
+import io.github.zsozso01.platen.core.model.MediaSize
 import io.github.zsozso01.platen.core.model.PageSelection
 import io.github.zsozso01.platen.core.model.PrintSettings
 import io.github.zsozso01.platen.core.model.PrinterCapabilities
@@ -55,6 +60,28 @@ class PwgRasterBackendTest {
 
     private fun plan(pages: Int, settings: PrintSettings = PrintSettings(), caps: PrinterCapabilities = lowRes) =
         PrintPlanner.plan(SyntheticDocument.a4Pages(pages, asPdf = false), settings, caps) to SyntheticDocument.a4Pages(pages, asPdf = false)
+
+    @Test
+    fun `each read asks the rasterizer for one whole band`() {
+        val (plan, doc) = plan(1, PrintSettings(color = ColorMode.MONOCHROME))
+        val reads = mutableListOf<Int>()
+        val rasterizer = object : SideRasterizer {
+            private val inner = SolidBlockRasterizer()
+            override fun rasterize(side: Side, sheet: MediaSize, dpi: Int, format: RasterPixelFormat): RasterSide {
+                val source = inner.rasterize(side, sheet, dpi, format)
+                return object : RasterSide by source {
+                    override fun readRows(startRow: Int, count: Int, into: ByteArray) {
+                        reads += count
+                        source.readRows(startRow, count, into)
+                    }
+                }
+            }
+            override fun close() = inner.close()
+        }
+        PwgRasterBackend().write(BackendJob(plan, doc, rasterizer, RasterFaces.build(plan, plan.passes.first(), ManualDuplexOptions())), ByteArrayOutputStream()) {}
+        // A4 at 50 dpi is 585 rows: two whole bands and the rest.
+        assertEquals(listOf(SideRasterizer.BAND_ROWS, SideRasterizer.BAND_ROWS, 585 - 2 * SideRasterizer.BAND_ROWS), reads)
+    }
 
     @Test
     fun `pages are written in order with correct headers`() {

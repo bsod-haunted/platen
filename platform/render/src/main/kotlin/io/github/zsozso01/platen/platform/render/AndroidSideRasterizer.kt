@@ -18,8 +18,8 @@ import kotlin.math.floor
 /**
  * Renders laid-out faces with Android's own PDF and image stack. A face is produced in horizontal
  * bands: each band is drawn into one reusable ARGB bitmap through every placement's matrix and clip,
- * then converted to grey or RGB rows. Memory is one band (about 2.5 MB for A4 at 300 dpi), however
- * large the page.
+ * then converted to grey or RGB rows. Memory is one band, held as the bitmap and its pixel array
+ * (about 2 x 2.5 MB for A4 at 300 dpi), however large the page.
  */
 public class AndroidSideRasterizer(
     private val document: RenderableDocument,
@@ -127,7 +127,7 @@ public class AndroidSideRasterizer(
     }
 
     public companion object {
-        /** 256 rows of an A4 page at 300 dpi is 2.5 MB as ARGB_8888. */
-        public const val DEFAULT_BAND_ROWS: Int = 256
+        /** [SideRasterizer.BAND_ROWS]: 256 rows of an A4 page at 300 dpi is 2.5 MB as ARGB_8888. */
+        public const val DEFAULT_BAND_ROWS: Int = SideRasterizer.BAND_ROWS
     }
 }
