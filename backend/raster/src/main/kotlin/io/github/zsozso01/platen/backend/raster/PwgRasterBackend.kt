@@ -2,6 +2,7 @@ package io.github.zsozso01.platen.backend.raster
 
 import io.github.zsozso01.platen.core.engine.Backend
 import io.github.zsozso01.platen.core.engine.BackendJob
+import io.github.zsozso01.platen.core.engine.SideRasterizer
 import io.github.zsozso01.platen.protocol.raster.PwgColorType
 import io.github.zsozso01.platen.protocol.raster.PwgPageHeader
 import io.github.zsozso01.platen.protocol.raster.PwgRasterWriter
@@ -83,7 +84,10 @@ public class PwgRasterBackend(private val bandRows: Int = DEFAULT_BAND_ROWS) : B
     }
 
     public companion object {
-        /** 128 rows of an A4 page at 600 dpi in RGB is about 2 MB. */
-        public const val DEFAULT_BAND_ROWS: Int = 128
+        /**
+         * The rasterizer's own band, so each read renders one band and no page is drawn twice as often as
+         * needed. 256 rows of an A4 page at 600 dpi in RGB is about 3.8 MB.
+         */
+        public const val DEFAULT_BAND_ROWS: Int = SideRasterizer.BAND_ROWS
     }
 }
