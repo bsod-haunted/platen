@@ -16,6 +16,7 @@ class UrfTokensTest {
         assertEquals(setOf(Quality.DRAFT, Quality.NORMAL, Quality.HIGH), decoded.qualities)
         assertEquals(listOf("sgray_8", "srgb_8"), decoded.colorTypes)
         assertEquals(1, decoded.maxCopies)
+        assertEquals("rotated", decoded.sheetBack)
     }
 
     @Test
@@ -25,6 +26,27 @@ class UrfTokensTest {
         assertEquals(setOf(Quality.NORMAL), decoded.qualities)
         assertEquals(listOf("sgray_8", "srgb_8"), decoded.colorTypes)
         assertEquals(99, decoded.maxCopies)
+        assertNull(decoded.sheetBack, "no DM token, no sheet-back")
+    }
+
+    @Test
+    fun `DM1 to DM4 decode to the sheet-back keywords CUPS maps them to`() {
+        assertEquals("normal", UrfTokens.decode(listOf("DM1")).sheetBack)
+        assertEquals("flipped", UrfTokens.decode(listOf("DM2")).sheetBack)
+        assertEquals("rotated", UrfTokens.decode(listOf("DM3")).sheetBack)
+        assertEquals("manual-tumble", UrfTokens.decode(listOf("DM4")).sheetBack)
+        assertEquals("flipped", UrfTokens.decode(listOf(" dm2 ")).sheetBack, "case and space do not matter")
+    }
+
+    @Test
+    fun `the first known DM token counts, as in CUPS`() {
+        assertEquals("flipped", UrfTokens.decode(listOf("DM2", "DM3")).sheetBack)
+        assertEquals("rotated", UrfTokens.decode(listOf("DM9", "DM3", "DM1")).sheetBack, "an unknown DM value is skipped")
+    }
+
+    @Test
+    fun `malformed DM tokens yield no sheet-back`() {
+        assertNull(UrfTokens.decode(listOf("DM", "DM0", "DM5", "DM9", "DMx", "DM1-2", "DM-1", "DM01")).sheetBack)
     }
 
     @Test

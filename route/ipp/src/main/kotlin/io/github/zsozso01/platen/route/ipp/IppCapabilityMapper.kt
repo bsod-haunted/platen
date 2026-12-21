@@ -115,7 +115,7 @@ public object IppCapabilityMapper {
             RasterProfile(
                 colorTypes = attrs.pwgRasterTypes.ifEmpty { urf.colorTypes },
                 resolutionsDpi = attrs.pwgRasterResolutions.mapNotNull(IppResolution::dpiOrNull).distinct().sorted().ifEmpty { urf.resolutionsDpi },
-                sheetBack = attrs.pwgRasterSheetBack,
+                sheetBack = attrs.pwgRasterSheetBack ?: urf.sheetBack,
             )
         } else {
             null

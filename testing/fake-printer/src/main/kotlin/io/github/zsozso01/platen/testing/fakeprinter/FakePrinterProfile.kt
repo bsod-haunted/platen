@@ -75,7 +75,7 @@ class FakePrinterProfile(
             integers("media-top-margin-supported", listOf(296))
             integers("media-left-margin-supported", listOf(296))
             integers("media-right-margin-supported", listOf(296))
-            keywords("urf-supported", listOf("CP1", "PQ3-4-5", "RS300", "SRGB24", "W8", "V1.4"))
+            keywords("urf-supported", listOf("CP1", "PQ3-4-5", "RS300", "SRGB24", "W8", "V1.4", "DM2"))
             keywords("pwg-raster-document-type-supported", listOf("sgray_8", "srgb_8"))
             add("pwg-raster-document-resolution-supported", IppResolution(300, 300, dpi))
             keyword("pwg-raster-document-sheet-back", "rotated")
@@ -112,7 +112,7 @@ class FakePrinterProfile(
             documentFormats = listOf("image/urf", "application/octet-stream"),
             sides = listOf("one-sided"),
         ) {
-            keywords("urf-supported", listOf("V1.4", "CP99", "PQ3-4-5", "RS300-600", "SRGB24", "W8", "DM1", "MT1-2", "OB9", "IS1-2", "FN3"))
+            keywords("urf-supported", listOf("V1.4", "CP99", "PQ3-4-5", "RS300-600", "SRGB24", "W8", "DM3", "MT1-2", "OB9", "IS1-2", "FN3"))
         }
 
         /** A modern laser: native PDF, duplex, trays, 600 dpi. */

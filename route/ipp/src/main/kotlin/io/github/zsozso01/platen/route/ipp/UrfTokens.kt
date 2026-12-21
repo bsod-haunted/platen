@@ -19,9 +19,13 @@ import io.github.zsozso01.platen.core.model.Quality
  * | `W8`, `W8-16`, `DEVW8` | 8-bit grey pixel format | `sgray_8` colour type |
  * | `SRGB24`, `ADOBERGB24`, `DEVRGB24` | 24-bit RGB pixel format | `srgb_8` colour type |
  * | `CP<n>` | copies the printer generates itself | max copies |
+ * | `DM1`..`DM4` | how the back side of a duplex sheet is oriented | sheet back: `normal`, `flipped`, `rotated`, `manual-tumble` |
  *
- * Tokens with no public grammar are deliberately not decoded: `V` (URF version), `DM` (duplex
- * mode), `MT` (media types), `OB` (output bins), `IS` (input slots), `FN` (finishing), `IFU` and
+ * `DM` follows CUPS, whose PPD generator (`cups/ppd-cache.c`) maps `DM1`..`DM4` to the
+ * `cupsBackSide` values Normal, Flipped, Rotated and ManualTumble, the same four the PWG
+ * `pwg-raster-document-sheet-back` attribute names. As there, the first `DM` token counts.
+ *
+ * Tokens with no public grammar are deliberately not decoded: `V` (URF version), `MT` (media types), `OB` (output bins), `IS` (input slots), `FN` (finishing), `IFU` and
  * `OFU`. They are numeric indices into printer-specific enums; when a printer reports the standard
  * IPP attributes for the same facets (`print-quality-supported`, `media-supported`, ...) those win,
  * and guessing at the opaque ones would invent capabilities the printer never claimed.
@@ -33,6 +37,8 @@ internal object UrfTokens {
         val qualities: Set<Quality>,
         val colorTypes: List<String>,
         val maxCopies: Int?,
+        /** The `pwg-raster-document-sheet-back` keyword a `DM` token stands for, or null when none is given. */
+        val sheetBack: String? = null,
     )
 
     /** Parses the token list; unknown or malformed tokens are ignored, never fatal. */
@@ -41,6 +47,7 @@ internal object UrfTokens {
         val qualities = mutableSetOf<Quality>()
         val colorTypes = mutableSetOf<String>()
         var maxCopies: Int? = null
+        var sheetBack: String? = null
         for (raw in tokens) {
             val token = raw.trim().uppercase()
             when {
@@ -56,12 +63,13 @@ internal object UrfTokens {
                 token.startsWith("CP") -> token.removePrefix("CP").trim().toIntOrNull()?.let { copies ->
                     if (maxCopies == null || copies > maxCopies) maxCopies = copies
                 }
+                token.startsWith("DM") -> if (sheetBack == null) sheetBack = SHEET_BACK[token]
                 token.contains("RGB") -> colorTypes += "srgb_8" // SRGB24, ADOBERGB24, DEVRGB24
                 token.matches(Regex("^(DEV)?W\\d.*")) -> colorTypes += "sgray_8" // W8, W8-16, DEVW8
-                else -> Unit // V, DM, MT, OB, IS, FN, IFU, OFU: no public grammar, see the table above
+                else -> Unit // V, MT, OB, IS, FN, IFU, OFU: no public grammar, see the table above
             }
         }
-        return Decoded(resolutions.toList(), qualities, colorTypes.toList().sorted(), maxCopies)
+        return Decoded(resolutions.toList(), qualities, colorTypes.toList().sorted(), maxCopies, sheetBack)
     }
 
     /**
@@ -70,6 +78,9 @@ internal object UrfTokens {
      */
     private fun parseResolutions(token: String): List<Int> =
         token.removePrefix("RS").split('-').mapNotNull { part -> part.trim().toIntOrNull()?.takeIf { it in 1..MAX_DPI } }
+
+    /** CUPS's `DM` values; any other `DM` token is unknown and ignored. */
+    private val SHEET_BACK = mapOf("DM1" to "normal", "DM2" to "flipped", "DM3" to "rotated", "DM4" to "manual-tumble")
 
     /** Far above any printer: a larger number is a malformed token, not a resolution. */
     private const val MAX_DPI = 9600
