@@ -5,6 +5,7 @@ public object IppFormats {
     public const val PDF: String = "application/pdf"
     public const val POSTSCRIPT: String = "application/postscript"
     public const val PCL: String = "application/vnd.hp-pcl"
+    public const val PCLXL: String = "application/vnd.hp-pclxl"
     public const val PWG_RASTER: String = "image/pwg-raster"
     public const val URF: String = "image/urf"
     public const val PCLM: String = "application/PCLm"

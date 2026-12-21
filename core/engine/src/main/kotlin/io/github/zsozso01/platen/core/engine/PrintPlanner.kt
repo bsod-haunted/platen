@@ -204,12 +204,15 @@ public object PrintPlanner {
     /**
      * The raster format Platen can produce and the printer accepts, best first. PWG Raster is what a printer
      * with an explicit raster profile wants; Apple Raster is the fallback for printers that take it but not
-     * PWG; a printer that only takes PDF gets a PDF made of page images.
+     * PWG; a printer that only takes PDF gets a PDF made of page images. PCL XL comes last: it is for laser
+     * printers that take none of the others, and a PDF of page images is the better-tried way to a printer
+     * that takes both.
      */
     private fun rasterFormat(caps: PrinterCapabilities): DocumentFormat? = when {
         caps.supports(DocumentFormat.PWG_RASTER) -> DocumentFormat.PWG_RASTER
         caps.supports(DocumentFormat.URF) -> DocumentFormat.URF
         caps.supports(DocumentFormat.PDF) -> DocumentFormat.PDF
+        caps.supports(DocumentFormat.PCLXL) -> DocumentFormat.PCLXL
         else -> null
     }
 
@@ -310,8 +313,8 @@ public object PrintPlanner {
                 pwgType = type,
                 printerDuplex = printerDuplex,
                 tumble = printerDuplex && wantedSides == Sides.TWO_SIDED_SHORT_EDGE,
-                // A PDF page is always upright and the printer's duplexer turns the sheet; only PWG needs back-side transforms.
-                sheetBack = if (format == DocumentFormat.PDF) SheetBack.NORMAL else SheetBack.fromKeyword(caps.raster?.sheetBack),
+                // A PDF or PCL XL page is always upright and the printer's duplexer turns the sheet; only PWG needs back-side transforms.
+                sheetBack = if (format == DocumentFormat.PDF || format == DocumentFormat.PCLXL) SheetBack.NORMAL else SheetBack.fromKeyword(caps.raster?.sheetBack),
             ),
             printer = printer,
             passes = passes,

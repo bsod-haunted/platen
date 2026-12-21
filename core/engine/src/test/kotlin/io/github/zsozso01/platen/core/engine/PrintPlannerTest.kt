@@ -95,6 +95,42 @@ class PrintPlannerTest {
     }
 
     @Test
+    fun `a printer that only takes PCL XL gets PCL XL raster pages`() {
+        val caps = PrinterCapabilities(
+            formats = listOf(DocumentFormat.PCLXL, DocumentFormat.PCL),
+            colorModes = setOf(ColorMode.MONOCHROME),
+            sides = setOf(Sides.ONE_SIDED, Sides.TWO_SIDED_LONG_EDGE),
+            raster = RasterProfile(colorTypes = listOf("sgray_8"), resolutionsDpi = listOf(300, 600), sheetBack = "rotated"),
+        )
+        val plan = PrintPlanner.plan(SyntheticDocument.a4Pages(2), PrintSettings(sides = Sides.TWO_SIDED_LONG_EDGE), caps)
+        assertEquals(RouteKind.RASTER, plan.route)
+        assertEquals(DocumentFormat.PCLXL, plan.format)
+        val raster = assertNotNull(plan.raster)
+        assertEquals(RasterPixelFormat.GRAY8, raster.pixelFormat)
+        assertEquals(300, raster.dpi)
+        assertTrue(raster.printerDuplex)
+        // The printer turns the back of a PCL XL sheet itself, whatever a raster profile says.
+        assertEquals(SheetBack.NORMAL, raster.sheetBack)
+    }
+
+    @Test
+    fun `PCL XL comes after every other raster format`() {
+        fun formatFor(vararg mimes: String) =
+            PrintPlanner.plan(SyntheticDocument.a4Pages(1, asPdf = false), PrintSettings(), inkjetCaps.copy(formats = mimes.map(::DocumentFormat))).format
+        assertEquals(DocumentFormat.PWG_RASTER, formatFor(DocumentFormat.PCLXL.mime, DocumentFormat.PWG_RASTER.mime))
+        assertEquals(DocumentFormat.URF, formatFor(DocumentFormat.PCLXL.mime, DocumentFormat.URF.mime))
+        assertEquals(DocumentFormat.PDF, formatFor(DocumentFormat.PCLXL.mime, DocumentFormat.PDF.mime))
+        assertEquals(DocumentFormat.PCLXL, formatFor(DocumentFormat.PCLXL.mime))
+    }
+
+    @Test
+    fun `PCL 5 alone is still no format Platen can produce`() {
+        assertFailsWith<PlanningException> {
+            PrintPlanner.plan(SyntheticDocument.a4Pages(1), PrintSettings(), inkjetCaps.copy(formats = listOf(DocumentFormat.PCL)))
+        }
+    }
+
+    @Test
     fun `monochrome request uses the grey pixel format`() {
         val plan = PrintPlanner.plan(SyntheticDocument.a4Pages(1), PrintSettings(color = ColorMode.MONOCHROME), inkjetCaps)
         assertEquals("sgray_8", plan.raster!!.pwgType)

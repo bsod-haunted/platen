@@ -98,7 +98,7 @@ public class PjlJobProtocol(
     override fun submit(submission: JobSubmission, cancel: CancelToken, listener: (JobEvent) -> Unit) {
         val language = languageFor(submission.format)
         if (wrapInPjl && language == null) {
-            listener(JobEvent.Failed(PrintFailure.Rejected("The PJL route cannot send ${submission.format.mime}; it needs PDF, PostScript or PCL")))
+            listener(JobEvent.Failed(PrintFailure.Rejected("The PJL route cannot send ${submission.format.mime}; it needs PDF, PostScript, PCL or PCL XL")))
             return
         }
         JobRun(submission, language, cancel, listener).execute()
@@ -108,6 +108,7 @@ public class PjlJobProtocol(
         format.mime.equals(DocumentFormat.PDF.mime, ignoreCase = true) -> Pjl.Language.PDF
         format.mime.equals(DocumentFormat.POSTSCRIPT.mime, ignoreCase = true) -> Pjl.Language.POSTSCRIPT
         format.mime.equals(DocumentFormat.PCL.mime, ignoreCase = true) -> Pjl.Language.PCL
+        format.mime.equals(DocumentFormat.PCLXL.mime, ignoreCase = true) -> Pjl.Language.PCLXL
         else -> null
     }
 

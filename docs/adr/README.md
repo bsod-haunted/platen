@@ -18,3 +18,4 @@ decision, consequences. A superseded record stays in the folder with its status 
 | [0011](0011-encrypted-printer-credentials.md) | Printer credentials are stored encrypted with the Android Keystore | accepted |
 | [0012](0012-system-print-service.md) | System print jobs run through Platen's own pipeline | accepted |
 | [0013](0013-apple-raster-urf.md) | Apple Raster (URF) is written by our own encoder, validated against CUPS | accepted |
+| [0014](0014-pcl-xl-raster.md) | PCL XL (PCL 6) as a raster format for lasers without PDF | accepted |

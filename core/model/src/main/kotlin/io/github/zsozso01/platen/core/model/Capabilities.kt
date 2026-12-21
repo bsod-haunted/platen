@@ -9,6 +9,7 @@ public value class DocumentFormat(public val mime: String) {
         public val PDF: DocumentFormat = DocumentFormat("application/pdf")
         public val POSTSCRIPT: DocumentFormat = DocumentFormat("application/postscript")
         public val PCL: DocumentFormat = DocumentFormat("application/vnd.hp-pcl")
+        public val PCLXL: DocumentFormat = DocumentFormat("application/vnd.hp-pclxl")
         public val PWG_RASTER: DocumentFormat = DocumentFormat("image/pwg-raster")
         public val URF: DocumentFormat = DocumentFormat("image/urf")
         public val PCLM: DocumentFormat = DocumentFormat("application/PCLm")

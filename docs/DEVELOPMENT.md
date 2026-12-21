@@ -102,6 +102,18 @@ adb pull /sdcard/Android/data/io.github.zsozso01.platen/files/capture/
 adb shell run-as io.github.zsozso01.platen rm files/capture-jobs      # switch it off again
 ```
 
+### Checking PCL XL output without a printer
+
+GhostPCL (`gpcl6`, from Artifex's ghostpdl releases or a distribution's `ghostpcl` package) is an independent PCL XL
+interpreter. It is AGPL software, so it is never added to the repository or the app; it only runs as an external
+program. With it installed, an opt-in test renders what Platen writes and compares every pixel:
+
+```bash
+PLATEN_GPCL6=/usr/bin/gpcl6 ./gradlew :protocol:raster:test --tests '*PclXlOracleTest*' --rerun-tasks
+```
+
+Without `PLATEN_GPCL6` the test does nothing. On Windows point it at `gpcl6win64.exe`.
+
 ## Layout
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the module map and the dependency rules. In short:

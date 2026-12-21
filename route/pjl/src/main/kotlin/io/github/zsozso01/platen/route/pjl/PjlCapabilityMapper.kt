@@ -37,7 +37,8 @@ internal object PjlCapabilityMapper {
         val reported = buildList {
             if (PrinterLanguage.PDF in languages) add(DocumentFormat.PDF)
             if (PrinterLanguage.POSTSCRIPT in languages) add(DocumentFormat.POSTSCRIPT)
-            if (PrinterLanguage.PCL5 in languages || PrinterLanguage.PCLXL in languages) add(DocumentFormat.PCL)
+            if (PrinterLanguage.PCL5 in languages) add(DocumentFormat.PCL)
+            if (PrinterLanguage.PCLXL in languages) add(DocumentFormat.PCLXL)
             if (PrinterLanguage.URF in languages) add(DocumentFormat.URF)
         }
         // Detect, don't assume: a printer that names no language Platen can produce, or names none at all
@@ -94,6 +95,21 @@ internal object PjlCapabilityMapper {
         // black-and-white assumption it never made.
         var raster: RasterProfile? = null
         val urfOnly = DocumentFormat.URF in formats && DocumentFormat.PDF !in formats
+        // PCL XL: the same need for a raster profile, for a printer whose raster jobs go out as PCL XL because it
+        // takes neither PDF nor Apple Raster. Grey unless PJL says the printer prints colour; resolutions as PJL
+        // lists them, else 300 and 600 dpi, which PCL XL lasers commonly take (the image is scaled to the page in
+        // any case, so a wrong guess costs sharpness, never the page). Its copies go in the PJL job header.
+        val pclXlOnly = DocumentFormat.PCLXL in formats && DocumentFormat.PDF !in formats && DocumentFormat.URF !in formats
+        if (pclXlOnly) {
+            val colorTypes = if ("COLOR" in renderModes) listOf("sgray_8", "srgb_8") else listOf("sgray_8")
+            if (renderModes.isEmpty()) {
+                colors = setOf(ColorMode.MONOCHROME)
+                provenance[CapabilityKey.COLOR] = Provenance.ASSUMED
+            }
+            if (resolutions.isEmpty()) provenance[CapabilityKey.RESOLUTION] = Provenance.ASSUMED
+            provenance[CapabilityKey.RASTER] = if (renderModes.isNotEmpty() || resolutions.isNotEmpty()) Provenance.REPORTED_PJL else Provenance.ASSUMED
+            raster = RasterProfile(colorTypes = colorTypes, resolutionsDpi = resolutions.ifEmpty { ASSUMED_PCLXL_DPI })
+        }
         if (urfOnly) {
             val colorReported = renderModes.isNotEmpty() || urfHint.colorTypes.isNotEmpty()
             val colorTypes = when {
@@ -160,6 +176,9 @@ internal object PjlCapabilityMapper {
 
     /** The Apple Raster resolution assumed for a URF printer that reports none (docs/adr/0013). */
     private const val ASSUMED_URF_DPI = 600
+
+    /** The resolutions assumed for a PCL XL printer that reports none. */
+    private val ASSUMED_PCLXL_DPI = listOf(300, 600)
 
     /**
      * The `URF:` field some printers put in their Device ID, the same token list IPP calls `urf-supported`.
