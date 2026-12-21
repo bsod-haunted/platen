@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: a distinct launcher label, so a debug install can be told apart
+     from a release install on the same phone. The package is io.github.zsozso01.platen.debug
+     (applicationIdSuffix ".debug"), and the diagnostics screen shows version 0.2.0-debug. -->
+<resources>
+    <string name="app_name">Platen (debug)</string>
+</resources>

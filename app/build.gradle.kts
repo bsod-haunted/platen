@@ -36,6 +36,13 @@ android {
     }
 
     buildTypes {
+        // A separate app on the phone: its own application id, so a debug build installs
+        // side by side with a release build and can be told apart by name and package.
+        // The label override lives in app/src/debug/res/values/strings.xml.
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
