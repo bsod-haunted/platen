@@ -81,6 +81,7 @@ import io.github.zsozso01.platen.core.model.Margins
 import io.github.zsozso01.platen.core.model.MediaSize
 import io.github.zsozso01.platen.core.model.MediaSource
 import io.github.zsozso01.platen.core.model.Orientation
+import io.github.zsozso01.platen.core.model.OutputFormat
 import io.github.zsozso01.platen.core.model.PageSelection
 import io.github.zsozso01.platen.core.model.PagesPerSheet
 import io.github.zsozso01.platen.core.model.PrinterCapabilities
@@ -297,10 +298,38 @@ private fun PrinterSection(state: PrintUiState, session: PrintSession) {
             is CapsState.Ready -> {
                 val problems = caps.issues.filter { it.severity != io.github.zsozso01.platen.core.model.Severity.INFO }
                 problems.forEach { Text(issueText(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 4.dp)) }
+                OutputFormatSetting(caps.capabilities, state.printer?.output, session::setOutputFormat)
             }
         }
     }
 }
+
+/** What to send this printer, offered only when it lists something to choose between. Remembered per printer. */
+@Composable
+private fun OutputFormatSetting(caps: PrinterCapabilities, selected: OutputFormat?, onSelect: (OutputFormat?) -> Unit) {
+    val available = OutputFormat.availableFor(caps)
+    if (available.size < 2) return
+    val options: List<Pair<OutputFormat?, String>> = listOf<Pair<OutputFormat?, String>>(null to stringResource(R.string.output_auto)) + available.map { it to outputLabel(it) }
+    DropdownSetting(
+        label = stringResource(R.string.setting_output),
+        options = options,
+        selected = selected,
+        modifier = Modifier.padding(top = 8.dp),
+        hint = stringResource(R.string.setting_output_hint),
+        onSelect = onSelect,
+    )
+}
+
+@Composable
+private fun outputLabel(output: OutputFormat): String = stringResource(
+    when (output) {
+        OutputFormat.PWG_RASTER -> R.string.output_pwg
+        OutputFormat.URF -> R.string.output_urf
+        OutputFormat.PCLXL -> R.string.output_pclxl
+        OutputFormat.PDF -> R.string.output_pdf
+        OutputFormat.PDF_IMAGES -> R.string.output_pdf_images
+    },
+)
 
 @Composable
 private fun Settings(state: PrintUiState, session: PrintSession, caps: PrinterCapabilities, plan: PrintPlan?) {
@@ -611,6 +640,7 @@ private fun settingLabel(kind: SettingKind): String = stringResource(
         SettingKind.MARGINS -> R.string.setting_margins
         SettingKind.PAGES_PER_SHEET -> R.string.setting_pages_per_sheet
         SettingKind.BOOKLET -> R.string.setting_booklet
+        SettingKind.FORMAT -> R.string.setting_output
     },
 )
 

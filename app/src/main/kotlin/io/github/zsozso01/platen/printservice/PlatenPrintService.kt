@@ -112,7 +112,7 @@ class PlatenPrintService : PrintService() {
         }
         val settings = request.toPrintSettings()
         val plan = try {
-            PrintPlanner.plan(document.asSource(), settings, capabilities)
+            PrintPlanner.plan(document.asSource(), settings, capabilities, output = printer.output)
         } catch (e: PlanningException) {
             document.close()
             fail(printJob, e.message ?: "The document cannot be planned for this printer")

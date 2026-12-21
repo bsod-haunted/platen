@@ -1,6 +1,7 @@
 package io.github.zsozso01.platen.data
 
 import io.github.zsozso01.platen.core.model.Endpoint
+import io.github.zsozso01.platen.core.model.OutputFormat
 import io.github.zsozso01.platen.core.model.Printer
 import io.github.zsozso01.platen.core.model.PrinterId
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,7 +47,10 @@ data class SavedPrinter(
     val usb: SavedUsb? = null,
     /** Credentials for a print server that asks for them (CUPS with `AuthType Default`). Null: none. */
     val credentials: SavedCredentials? = null,
+    /** An [OutputFormat] name if the user picked what to send this printer. Null: chosen automatically. */
+    val outputFormat: String? = null,
 ) {
+    val output: OutputFormat? get() = OutputFormat.fromName(outputFormat)
     val hostHeader: String get() = if (port == 631) host else "$host:$port"
     val uri: String get() = "ipp://$hostHeader$path"
     val isUsb: Boolean get() = usb != null
@@ -86,6 +90,10 @@ class PrinterStore(private val storage: PrinterListFile) {
 
     @Synchronized
     fun rename(id: String, name: String) = update { list -> list.map { if (it.id == id) it.copy(name = name.trim().ifEmpty { it.name }) else it } }
+
+    /** Remembers what to send this printer; null goes back to the automatic choice. */
+    @Synchronized
+    fun setOutputFormat(id: String, output: OutputFormat?) = update { list -> list.map { if (it.id == id) it.copy(outputFormat = output?.name) else it } }
 
     private fun update(change: (List<SavedPrinter>) -> List<SavedPrinter>) {
         val next = change(state.value)

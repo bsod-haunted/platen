@@ -74,6 +74,13 @@ It then shows up in *Add printer* under the printers on your network, marked *Ai
 PLATEN_LIVE_IPP=ipp://<that-machine>:8631/ipp/print ./gradlew :route:ipp:test --tests '*LivePrinterTest*' -i
 ```
 
+### Trying each format on a printer
+
+When a printer accepts more than one format Platen can write, the print screen shows *Send as* under the
+printer: PWG Raster, Apple Raster, PCL XL, PDF, or a PDF made of page images. The choice is stored with the
+printer and also applies to jobs from Android's print dialog; *Automatic* restores the planner's own choice.
+*Technical details* at the bottom of the screen shows the format, resolution and colour type a job will use.
+
 ### USB without a printer
 
 An emulator has no USB host, so the USB stack is tested in plain JVM tests: `testing:usb` simulates a USB

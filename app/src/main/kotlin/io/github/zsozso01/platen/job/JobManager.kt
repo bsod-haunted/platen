@@ -187,13 +187,14 @@ class JobManager(
                     capabilities = capabilities,
                     manualDuplex = options,
                     jobName = document.name,
+                    output = printer.output,
                     awaitReload = {
                         val answer = CompletableDeferred<Boolean>()
                         reloadAnswer = answer
                         answer.await()
                     },
                 )
-                diagnostics.log("job: started on ${if (printer.isUsb) "usb" else "network"} printer")
+                diagnostics.log("job: started on ${if (printer.isUsb) "usb" else "network"} printer, format ${plan?.format?.mime ?: "not planned yet"}, picked ${printer.output ?: "automatically"}")
                 engine.print(request).collect { event -> publish(event) }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 publish(JobEvent.Canceled)

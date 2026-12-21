@@ -2,6 +2,7 @@ package io.github.zsozso01.platen.core.engine
 
 import io.github.zsozso01.platen.core.model.DocumentFormat
 import io.github.zsozso01.platen.core.model.JobEvent
+import io.github.zsozso01.platen.core.model.OutputFormat
 import io.github.zsozso01.platen.core.model.PrintFailure
 import io.github.zsozso01.platen.core.model.PrintSettings
 import io.github.zsozso01.platen.core.model.PrinterCapabilities
@@ -32,6 +33,8 @@ public class PrintRequest(
      * user has reloaded the paper, false to stop. Not called for any other job.
      */
     public val awaitReload: suspend () -> Boolean = { true },
+    /** The format the user picked for this printer, or null to let the planner choose. */
+    public val output: OutputFormat? = null,
 )
 
 /**
@@ -90,7 +93,7 @@ public class PrintEngine(
         }
 
         val plan = try {
-            PrintPlanner.plan(request.document, request.settings, caps, request.jobName)
+            PrintPlanner.plan(request.document, request.settings, caps, request.jobName, request.output)
         } catch (e: PlanningException) {
             emit(JobEvent.Failed(PrintFailure.PreparationFailed(e.message ?: "The job cannot be planned", e)))
             return

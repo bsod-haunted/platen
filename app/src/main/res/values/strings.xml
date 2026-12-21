@@ -81,6 +81,14 @@
     <string name="print_nothing">Nothing selected to print</string>
     <string name="print_cannot_plan">This cannot be printed: %1$s</string>
     <string name="print_choose_printer">Printer</string>
+    <string name="setting_output">Send as</string>
+    <string name="setting_output_hint">Remembered for this printer. Change it to try another format the printer accepts.</string>
+    <string name="output_auto">Automatic</string>
+    <string name="output_pwg">PWG Raster</string>
+    <string name="output_urf">Apple Raster (URF)</string>
+    <string name="output_pclxl">PCL XL (PCL 6)</string>
+    <string name="output_pdf">PDF</string>
+    <string name="output_pdf_images">PDF made of page images</string>
 
     <!-- Preview -->
     <string name="preview_front">Front</string>

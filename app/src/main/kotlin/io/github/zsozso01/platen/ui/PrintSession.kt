@@ -16,6 +16,7 @@ import io.github.zsozso01.platen.core.layout.SheetFaces
 import io.github.zsozso01.platen.core.model.ColorMode
 import io.github.zsozso01.platen.core.model.MarginSetting
 import io.github.zsozso01.platen.core.model.MediaSize
+import io.github.zsozso01.platen.core.model.OutputFormat
 import io.github.zsozso01.platen.core.model.PageSelection
 import io.github.zsozso01.platen.core.model.PrintSettings
 import io.github.zsozso01.platen.core.model.PrinterCapabilities
@@ -125,10 +126,10 @@ class PrintSession(
         _state.value.printer?.let(::loadCapabilities)
         scope.launch { container.presetStore.presets.collect { list -> _state.update { it.copy(presets = list) } } }
         scope.launch {
-            _state.map { Triple(it.settings, (it.caps as? CapsState.Ready)?.capabilities, it.previewSheet) }
+            _state.map { ReplanInput(it.settings, (it.caps as? CapsState.Ready)?.capabilities, it.previewSheet, it.printer?.output) }
                 .distinctUntilChanged()
                 .debounce(150)
-                .collectLatest { (settings, caps, sheet) -> replan(settings, caps, sheet) }
+                .collectLatest { (settings, caps, sheet, output) -> replan(settings, caps, sheet, output) }
         }
     }
 
@@ -138,6 +139,14 @@ class PrintSession(
         if (printer.id == _state.value.printer?.id) return
         _state.update { it.copy(printer = printer, caps = CapsState.Loading, plan = PlanState.None) }
         loadCapabilities(printer)
+    }
+
+    /** Picks what to send the current printer (null: automatic) and remembers it for that printer. */
+    fun setOutputFormat(output: OutputFormat?) {
+        val id = _state.value.printer?.id ?: return
+        container.printerStore.setOutputFormat(id, output)
+        fun SavedPrinter.picked() = if (this.id == id) copy(outputFormat = output?.name) else this
+        _state.update { s -> s.copy(printer = s.printer?.picked(), printers = s.printers.map { it.picked() }) }
     }
 
     fun retryCapabilities() {
@@ -245,13 +254,13 @@ class PrintSession(
         }
     }
 
-    private suspend fun replan(settings: PrintSettings, caps: PrinterCapabilities?, sheetIndex: Int) {
+    private suspend fun replan(settings: PrintSettings, caps: PrinterCapabilities?, sheetIndex: Int, output: OutputFormat?) {
         val source = document.asSource()
         var plan: PlanState = PlanState.None
         var layout: LayoutPlan? = null
         if (caps != null) {
             try {
-                val p = PrintPlanner.plan(source, settings, caps)
+                val p = PrintPlanner.plan(source, settings, caps, output = output)
                 plan = PlanState.Ready(p)
                 layout = p.layout
             } catch (e: PlanningException) {
@@ -302,6 +311,9 @@ class PrintSession(
         // The old bitmaps are dropped, not recycled: see [close].
         _state.update { it.copy(plan = plan, layout = layout, sheetPreview = preview, previewSheet = shown, previewFront = front, previewBack = back) }
     }
+
+    /** Everything the plan and preview depend on; a change in any of it plans again. */
+    private data class ReplanInput(val settings: PrintSettings, val caps: PrinterCapabilities?, val sheet: Int, val output: OutputFormat?)
 
     private companion object {
         const val PREVIEW_DPI = 60

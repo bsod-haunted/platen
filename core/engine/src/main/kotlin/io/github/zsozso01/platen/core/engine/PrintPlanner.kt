@@ -9,6 +9,7 @@ import io.github.zsozso01.platen.core.model.MarginSetting
 import io.github.zsozso01.platen.core.model.Margins
 import io.github.zsozso01.platen.core.model.MediaSize
 import io.github.zsozso01.platen.core.model.Orientation
+import io.github.zsozso01.platen.core.model.OutputFormat
 import io.github.zsozso01.platen.core.model.PageSelection
 import io.github.zsozso01.platen.core.model.PrintSettings
 import io.github.zsozso01.platen.core.model.PrinterCapabilities
@@ -30,11 +31,19 @@ public object PrintPlanner {
     private const val DEFAULT_RASTER_DPI = 300
     private const val MAX_PDF_RASTER_DPI = 600
 
+    /** What a URF printer that reports no resolution is assumed to take (docs/adr/0013). */
+    private const val DEFAULT_URF_DPI = 600
+
+    /**
+     * [output] is the format the user picked for this printer; null leaves the choice to the planner. A pick
+     * the printer does not list is not sent: the planner chooses as usual and the decision says so.
+     */
     public fun plan(
         document: DocumentSource,
         settings: PrintSettings,
         caps: PrinterCapabilities,
         jobName: String = document.name,
+        output: OutputFormat? = null,
     ): PrintPlan {
         if (document.pageCount <= 0) throw PlanningException("The document has no pages")
         val pages = List(document.pageCount, document::pageGeometry)
@@ -48,13 +57,18 @@ public object PrintPlanner {
         if (layout.isEmpty) throw PlanningException("No pages are selected")
 
         val wantedSides = layout.requiredSides ?: settings.sides
-        val pdfAvailable = document.pdf != null && caps.supports(DocumentFormat.PDF)
+        val chosen = output?.takeIf { caps.supports(it.format) }
+        if (output != null && chosen == null) {
+            decide(SettingKind.FORMAT, Outcome.IGNORED, "The printer does not list ${output.format.mime}; the format was chosen automatically")
+        }
+        val pdfAllowed = chosen == null || chosen == OutputFormat.PDF
+        val pdfAvailable = pdfAllowed && document.pdf != null && caps.supports(DocumentFormat.PDF)
         val nativeOk = pdfAvailable && printerCanLayOutNatively(settings, caps, wantedSides)
-        val rasterAvailable = rasterFormat(caps) != null
+        val rasterFormat = chosen?.format ?: rasterFormat(caps)
 
         return when {
             nativeOk -> passThrough(settings, caps, jobName, sheet, layout, wantedSides, decisions)
-            rasterAvailable -> raster(settings, caps, jobName, sheet, layout, wantedSides, decisions)
+            rasterFormat != null -> raster(settings, caps, jobName, sheet, layout, wantedSides, decisions, rasterFormat, picked = chosen != null)
             else -> throw PlanningException(
                 "The printer accepts none of the formats Platen can produce " +
                     "(printer reports: ${caps.formats.joinToString { it.mime }.ifEmpty { "nothing" }})",
@@ -224,10 +238,17 @@ public object PrintPlanner {
         layout: LayoutPlan,
         wantedSides: Sides,
         decisions: MutableList<Decision>,
+        format: DocumentFormat,
+        picked: Boolean,
     ): PrintPlan {
         fun decide(kind: SettingKind, outcome: Outcome, detail: String? = null) {
             decisions += Decision(kind, outcome, detail)
         }
+
+        // A printer that also takes PDF may come without a raster profile (the PJL route describes raster only
+        // when it is what every job goes out as). If the user picks URF or PCL XL there, assume no more than
+        // the printer said: grey unless it reported colour, because a black-and-white printer prints RGB as garbage.
+        val unprofiled = picked && caps.raster == null && format != DocumentFormat.PDF
 
         // What the layout planner already did for us.
         if (settings.pages != PageSelection.ALL) decide(SettingKind.PAGES, Outcome.BY_APP)
@@ -240,7 +261,7 @@ public object PrintPlanner {
 
         // Colour and pixel format
         val colorAvailable = ColorMode.COLOR in caps.colorModes || ColorMode.AUTO in caps.colorModes
-        val wantColor = settings.color != ColorMode.MONOCHROME && (colorAvailable || caps.colorModes.isEmpty())
+        val wantColor = settings.color != ColorMode.MONOCHROME && (colorAvailable || caps.colorModes.isEmpty()) && !(unprofiled && ColorMode.COLOR !in caps.colorModes)
         if (settings.color == ColorMode.COLOR && !wantColor) decide(SettingKind.COLOR, Outcome.APPROXIMATED, "The printer prints in black and white only")
         val types = caps.raster?.colorTypes?.map { it.lowercase() }.orEmpty().ifEmpty { listOf("srgb_8", "sgray_8") }
         val type = when {
@@ -250,11 +271,10 @@ public object PrintPlanner {
             else -> throw PlanningException("The printer's raster colour types (${types.joinToString()}) are not supported yet")
         }
         val pixelFormat = if (type == "sgray_8") RasterPixelFormat.GRAY8 else RasterPixelFormat.RGB24
-        val format = checkNotNull(rasterFormat(caps)) { "raster() needs a raster format" }
 
         // Resolution. In a PDF the image's density only matters for how sharp it looks, and the printer's
         // own 1200 dpi mode would make each page a hundred megabytes, so it stops at 600.
-        val offered = caps.raster?.resolutionsDpi.orEmpty().ifEmpty { caps.resolutionsDpi }.ifEmpty { listOf(DEFAULT_RASTER_DPI) }
+        val offered = caps.raster?.resolutionsDpi.orEmpty().ifEmpty { caps.resolutionsDpi }.ifEmpty { listOf(if (unprofiled && format == DocumentFormat.URF) DEFAULT_URF_DPI else DEFAULT_RASTER_DPI) }
         val available = if (format == DocumentFormat.PDF) offered.filter { it <= MAX_PDF_RASTER_DPI }.ifEmpty { listOf(offered.min()) } else offered
         val dpi = when {
             settings.resolutionDpi != null -> nearest(available, settings.resolutionDpi!!)
@@ -272,7 +292,8 @@ public object PrintPlanner {
         }
 
         // Copies: the printer's if it can and collation is not needed, else Platen sends the pages again.
-        val printerCanCopy = (caps.maxCopies ?: 1) >= settings.copies
+        // An unprofiled URF job may go out over classic USB with no job header, so no copy count would arrive.
+        val printerCanCopy = (caps.maxCopies ?: 1) >= settings.copies && !(unprofiled && format == DocumentFormat.URF)
         val appCopies = if (settings.copies > 1 && (settings.collate || !printerCanCopy)) settings.copies else 1
         if (settings.copies > 1) {
             if (appCopies > 1) {

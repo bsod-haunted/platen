@@ -3,6 +3,7 @@ package io.github.zsozso01.platen.core.engine
 import io.github.zsozso01.platen.core.model.DocumentFormat
 import io.github.zsozso01.platen.core.model.JobEvent
 import io.github.zsozso01.platen.core.model.PageSelection
+import io.github.zsozso01.platen.core.model.OutputFormat
 import io.github.zsozso01.platen.core.model.PrintFailure
 import io.github.zsozso01.platen.core.model.PrintSettings
 import io.github.zsozso01.platen.core.model.PrinterCapabilities
@@ -93,6 +94,14 @@ class PrintEngineTest {
         assertEquals(DocumentFormat.PWG_RASTER, protocol.submissions.single().format)
         assertEquals(4, protocol.payloadSizes.single())
         assertTrue(spool.listFiles().isNullOrEmpty(), "spool file must be deleted")
+    }
+
+    @Test
+    fun `the picked format is what the printer receives`() {
+        val protocol = FakeProtocol(laserCaps)
+        events(engine(), PrintRequest(protocol, SyntheticDocument.a4Pages(1), PrintSettings()))
+        events(engine(), PrintRequest(protocol, SyntheticDocument.a4Pages(1), PrintSettings(), output = OutputFormat.PWG_RASTER))
+        assertEquals(listOf(DocumentFormat.PDF, DocumentFormat.PWG_RASTER), protocol.submissions.map { it.format })
     }
 
     @Test

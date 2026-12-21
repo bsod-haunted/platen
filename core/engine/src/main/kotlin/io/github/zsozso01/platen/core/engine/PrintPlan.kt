@@ -14,7 +14,7 @@ import io.github.zsozso01.platen.core.model.Sides
 /** The facets of a job the planner makes a decision about. */
 public enum class SettingKind {
     COPIES, COLLATION, SIDES, PAGES, REVERSE, PAPER, PAPER_TYPE, TRAY, COLOR, QUALITY, RESOLUTION,
-    SCALING, ORIENTATION, MARGINS, PAGES_PER_SHEET, BOOKLET, OUTPUT_BIN, ECONOMY,
+    SCALING, ORIENTATION, MARGINS, PAGES_PER_SHEET, BOOKLET, OUTPUT_BIN, ECONOMY, FORMAT,
 }
 
 /** Who carries out a setting, or why it cannot be carried out. Shown to the user so nothing is silent. */

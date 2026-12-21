@@ -17,6 +17,28 @@ public value class DocumentFormat(public val mime: String) {
     }
 }
 
+/** What a job can be sent as when the user picks it for a printer, instead of leaving the choice to the planner. */
+public enum class OutputFormat(public val format: DocumentFormat) {
+    PWG_RASTER(DocumentFormat.PWG_RASTER),
+    URF(DocumentFormat.URF),
+    PCLXL(DocumentFormat.PCLXL),
+
+    /** The original PDF where the printer can carry out every setting, else a PDF of page images. */
+    PDF(DocumentFormat.PDF),
+
+    /** Always a PDF of page images, even where the original could be sent unchanged. */
+    PDF_IMAGES(DocumentFormat.PDF),
+    ;
+
+    public companion object {
+        /** The formats a printer with these capabilities can be sent; nothing it does not list is offered. */
+        public fun availableFor(caps: PrinterCapabilities): List<OutputFormat> = entries.filter { caps.supports(it.format) }
+
+        /** Reads a stored name; null (choose automatically) when it is absent or unknown. */
+        public fun fromName(name: String?): OutputFormat? = entries.firstOrNull { it.name == name }
+    }
+}
+
 /** Where a piece of capability information came from. Lets the UI tell "the printer says" from "we assume". */
 public enum class Provenance {
     /** The printer reported it over IPP. The most trustworthy source. */

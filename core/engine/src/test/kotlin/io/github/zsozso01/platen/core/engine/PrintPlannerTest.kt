@@ -8,6 +8,7 @@ import io.github.zsozso01.platen.core.model.Margins
 import io.github.zsozso01.platen.core.model.MediaSize
 import io.github.zsozso01.platen.core.model.MediaSource
 import io.github.zsozso01.platen.core.model.Orientation
+import io.github.zsozso01.platen.core.model.OutputFormat
 import io.github.zsozso01.platen.core.model.PageSelection
 import io.github.zsozso01.platen.core.model.PagesPerSheet
 import io.github.zsozso01.platen.core.model.PrintSettings
@@ -121,6 +122,56 @@ class PrintPlannerTest {
         assertEquals(DocumentFormat.URF, formatFor(DocumentFormat.PCLXL.mime, DocumentFormat.URF.mime))
         assertEquals(DocumentFormat.PDF, formatFor(DocumentFormat.PCLXL.mime, DocumentFormat.PDF.mime))
         assertEquals(DocumentFormat.PCLXL, formatFor(DocumentFormat.PCLXL.mime))
+    }
+
+    // ---------------------------------------------------------------- a format the user picked
+
+    private val everything = laserCaps.copy(formats = listOf(DocumentFormat.PDF, DocumentFormat.PWG_RASTER, DocumentFormat.URF, DocumentFormat.PCLXL))
+
+    @Test
+    fun `a picked raster format is sent even where the PDF could go unchanged`() {
+        assertEquals(RouteKind.PASS_THROUGH, PrintPlanner.plan(SyntheticDocument.a4Pages(1), PrintSettings(), everything).route)
+        for (output in listOf(OutputFormat.PWG_RASTER, OutputFormat.URF, OutputFormat.PCLXL, OutputFormat.PDF_IMAGES)) {
+            val plan = PrintPlanner.plan(SyntheticDocument.a4Pages(1), PrintSettings(), everything, output = output)
+            assertEquals(RouteKind.RASTER, plan.route, "$output")
+            assertEquals(output.format, plan.format, "$output")
+            assertNull(outcome(plan, SettingKind.FORMAT), "$output")
+        }
+    }
+
+    @Test
+    fun `picked PDF goes unchanged when it can and as page images otherwise`() {
+        val direct = PrintPlanner.plan(SyntheticDocument.a4Pages(2), PrintSettings(), everything, output = OutputFormat.PDF)
+        assertEquals(RouteKind.PASS_THROUGH, direct.route)
+        val reversed = PrintPlanner.plan(SyntheticDocument.a4Pages(2), PrintSettings(reverseOrder = true), everything, output = OutputFormat.PDF)
+        assertEquals(RouteKind.RASTER, reversed.route)
+        assertEquals(DocumentFormat.PDF, reversed.format)
+    }
+
+    @Test
+    fun `a pick the printer does not list falls back to automatic and says so`() {
+        val plan = PrintPlanner.plan(SyntheticDocument.a4Pages(1), PrintSettings(), inkjetCaps, output = OutputFormat.PCLXL)
+        assertEquals(DocumentFormat.PWG_RASTER, plan.format)
+        assertEquals(Outcome.IGNORED, outcome(plan, SettingKind.FORMAT))
+    }
+
+    @Test
+    fun `picking URF without a raster profile assumes grey at 600 dpi and no printer copies`() {
+        // What the PJL route reports for a printer that takes PDF and URF and says nothing about colour.
+        val caps = PrinterCapabilities(formats = listOf(DocumentFormat.PDF, DocumentFormat.URF), maxCopies = 99)
+        val plan = PrintPlanner.plan(SyntheticDocument.a4Pages(1), PrintSettings(copies = 2, collate = false), caps, output = OutputFormat.URF)
+        val raster = assertNotNull(plan.raster)
+        assertEquals("sgray_8", raster.pwgType)
+        assertEquals(600, raster.dpi)
+        assertEquals(1, plan.printer.copies)
+        assertEquals(2, plan.passes.single().faces.size)
+    }
+
+    @Test
+    fun `only formats the printer lists are offered`() {
+        assertEquals(listOf(OutputFormat.PWG_RASTER, OutputFormat.URF), OutputFormat.availableFor(inkjetCaps))
+        assertEquals(OutputFormat.entries.toList(), OutputFormat.availableFor(everything))
+        assertNull(OutputFormat.fromName("no such format"))
     }
 
     @Test
