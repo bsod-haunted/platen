@@ -29,7 +29,7 @@ import java.io.OutputStream
  *
  * **Bands.** The page starts white and the images are painted with the source-copy ROP, so rows that are
  * all white need not be sent. Consecutive rows that are not white, with white gaps shorter than
- * [MIN_WHITE_GAP] rows folded in, form one band of at most [bandRows] rows, sent as one image with exactly
+ * [MIN_WHITE_GAP] rows folded in, form one band of at most [MAX_BAND_BYTES] bytes, sent as one image with exactly
  * one `ReadImage` block. One block per image means the delta-row seed (zero at the start of the image's
  * data) never has to carry over from one block to the next, so nothing depends on how a printer handles
  * that.
@@ -57,7 +57,8 @@ public class PclXlWriter(
     private val out: OutputStream,
     private val resolutionDpi: Int,
     private val deltaRow: Boolean = true,
-    private val bandRows: Int = DEFAULT_BAND_ROWS,
+    /** Rows per band; null sizes bands by [MAX_BAND_BYTES]. */
+    private val bandRows: Int? = null,
 ) : Closeable {
     private val token = ByteArrayBuilder(256)
     private val rle = ByteArrayBuilder()
@@ -73,10 +74,11 @@ public class PclXlWriter(
     private var bandStart = 0
     private var bandLines = 0
     private var whiteRun = 0
+    private var rowsPerBand = 0
 
     init {
         require(resolutionDpi in 1..MAX_DIMENSION) { "Resolution $resolutionDpi dpi is outside 1..$MAX_DIMENSION" }
-        require(bandRows in 1..MAX_DIMENSION) { "Band of $bandRows rows is outside 1..$MAX_DIMENSION" }
+        require(bandRows == null || bandRows in 1..MAX_DIMENSION) { "Band of $bandRows rows is outside 1..$MAX_DIMENSION" }
     }
 
     @Throws(IOException::class)
@@ -111,8 +113,8 @@ public class PclXlWriter(
 
         this.page = page
         paddedBytes = PclXl.paddedRowBytes(page.bytesPerLine)
-        val rows = minOf(bandRows, page.heightPixels)
-        if (band.size < rows * paddedBytes) band = ByteArray(rows * paddedBytes)
+        rowsPerBand = (bandRows ?: (MAX_BAND_BYTES / paddedBytes)).coerceIn(1, page.heightPixels)
+        if (band.size < rowsPerBand * paddedBytes) band = ByteArray(rowsPerBand * paddedBytes)
         linesWritten = 0
         bandLines = 0
         whiteRun = 0
@@ -176,7 +178,7 @@ public class PclXlWriter(
     }
 
     private fun addToBand(line: ByteArray, row: Int) {
-        if (bandLines == bandRows) flushBand()
+        if (bandLines == rowsPerBand) flushBand()
         if (bandLines == 0) bandStart = row
         val offset = bandLines * paddedBytes
         System.arraycopy(line, 0, band, offset, line.size)
@@ -277,11 +279,12 @@ public class PclXlWriter(
 
     public companion object {
         /**
-         * Rows per band, and so per image and per `ReadImage` block: enough to spread a band's first row,
-         * which delta rows encode against zero, over many repeated rows; small enough that a block stays at a
-         * few megabytes even at 600 dpi in colour.
+         * The most uncompressed bytes in one band, and so in one image and one `ReadImage` block: large enough to
+         * spread a band's first row, which delta rows encode against a seed of zeros and so costs about as much as
+         * the raw row, over many cheap repeated rows (about 1700 rows of A4 grey at 300 dpi, 280 of colour at
+         * 600 dpi); small enough that neither Platen nor the printer has to hold more than a few megabytes of it.
          */
-        public const val DEFAULT_BAND_ROWS: Int = 128
+        public const val MAX_BAND_BYTES: Int = 4 * 1024 * 1024
 
         /** White rows that end a band. A shorter white gap is sent inside the band, which is cheaper than a new image. */
         public const val MIN_WHITE_GAP: Int = 4
