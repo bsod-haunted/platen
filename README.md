@@ -70,7 +70,7 @@ module, not touching the rest. Details in [docs/ARCHITECTURE.md](docs/ARCHITECTU
 | ✅ Fake IPP printer for development without hardware | tested |
 | ✅ The Android app: add a printer by address or from a USB cable, pick a PDF or image (or share/"open with" into Platen), live preview, settings built from what the printer reports, print, progress, cancel, manual duplex, a shareable diagnostics report | Wi-Fi flow works on an Android 15 emulator against the fake printer; **the USB flow cannot run on an emulator and is not yet on real hardware** |
 | ✅ Rendering with Android's own `PdfRenderer` in bounded-memory bands, including sideways pages and several pages per sheet | 25 instrumented tests on an emulator |
-| ✅ Finding printers automatically with mDNS (`NsdManager`), shown in the Add dialog | interpretation of DNS-SD records is unit-tested; **discovery itself is unverified**: the emulator has no printers to find |
+| ✅ Finding printers automatically with mDNS (`NsdManager`), shown in the Add dialog. A printer whose Bonjour record lists Apple Raster (a `URF` key) is marked *AirPrint*; AirPrint is IPP, so it prints through the same IPP route as any other network printer, and the page format still follows what the printer reports | interpretation of DNS-SD records is unit-tested; verified on a POCO F1 (LineageOS) against a virtual AirPrint printer (`ippeveprinter`) and printers shared by CUPS, and a job printed |
 | 🚧 The first test on a real printer | needs hardware |
 | 📋 Saved presets, Android print service, translations | see [roadmap](docs/ROADMAP.md) |
 
