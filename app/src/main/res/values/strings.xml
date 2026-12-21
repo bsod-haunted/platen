@@ -34,6 +34,7 @@
     <string name="add_nearby_searching">Looking for printers…</string>
     <string name="add_nearby_none">None found yet. Enter the address below if you know it.</string>
     <string name="add_nearby_encrypted">Encrypted connections only, not supported yet</string>
+    <string name="add_nearby_airprint">%1$s · AirPrint</string>
     <string name="add_or_enter">Or enter an address</string>
     <string name="cancel">Cancel</string>
     <string name="close">Close</string>
