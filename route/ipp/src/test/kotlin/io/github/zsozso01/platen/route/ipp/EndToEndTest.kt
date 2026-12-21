@@ -112,8 +112,9 @@ class EndToEndTest {
         // ...PQ3-4-5 the missing print-quality-supported, CP99 the missing copies-supported...
         assertEquals(setOf(Quality.DRAFT, Quality.NORMAL, Quality.HIGH), caps.qualities)
         assertEquals(99, caps.maxCopies)
-        // ...and W8/SRGB24 the missing raster colour types.
+        // ...W8/SRGB24 the missing raster colour types, and DM3 the missing pwg-raster-document-sheet-back.
         assertEquals(listOf("sgray_8", "srgb_8"), caps.raster!!.colorTypes)
+        assertEquals("rotated", caps.raster!!.sheetBack)
     }
 
     @Test
@@ -124,6 +125,7 @@ class EndToEndTest {
         assertEquals(listOf(300), caps.resolutionsDpi)
         assertEquals(99, caps.maxCopies, "copies-supported wins over the CP1 token")
         assertEquals(listOf("sgray_8", "srgb_8"), caps.raster!!.colorTypes, "pwg-raster-document-type-supported wins over the colour tokens")
+        assertEquals("rotated", caps.raster!!.sheetBack, "pwg-raster-document-sheet-back wins over the DM2 token")
     }
 
     @Test
