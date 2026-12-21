@@ -63,6 +63,18 @@ printers, and `route:usb` / `transport:usb` tests print through it. Run them wit
 :transport:usb:test :route:pjl:test`. Only the thin Android adapter (`platform:usb`) needs a real device with an
 OTG cable; see [the E42540 notes](printers/hp-laserjet-managed-mfp-e42540.md) for the first-test checklist.
 
+### Checking PCL XL output without a printer
+
+GhostPCL (`gpcl6`, from Artifex's ghostpdl releases or a distribution's `ghostpcl` package) is an independent PCL XL
+interpreter. It is AGPL software, so it is never added to the repository or the app; it only runs as an external
+program. With it installed, an opt-in test renders what Platen writes and compares every pixel:
+
+```bash
+PLATEN_GPCL6=/usr/bin/gpcl6 ./gradlew :protocol:raster:test --tests '*PclXlOracleTest*' --rerun-tasks
+```
+
+Without `PLATEN_GPCL6` the test does nothing. On Windows point it at `gpcl6win64.exe`.
+
 ## Layout
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the module map and the dependency rules. In short:

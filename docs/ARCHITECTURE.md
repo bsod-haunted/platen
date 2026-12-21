@@ -98,10 +98,12 @@ protocol/               Wire formats. Pure Kotlin, no Android, no core.
   pjl/                  Printer Job Language                               ✅
   ipp/                  IPP codec, HTTP framing, client, typed attributes  ✅
   raster/               PWG Raster writer and reader                       ✅
+                        PCL XL raster writer and reader (ADR 0014)         ✅
                         (Apple Raster / URF to follow)                     📋
 
 backend/                Page-language writers (depend on core + protocol)
   raster/               Stream planned faces into the PWG Raster writer    ✅
+                        and the PCL XL writer                              ✅
   pdf/                  A PDF whose pages are the rendered faces (for
                         printers that take PDF but no raster format)       ✅
                         (PDF pass-through needs no writer: the engine
@@ -190,7 +192,7 @@ write. USB transfers get the same treatment (cancel the pending request, then cl
 | Parsers and encoders | Unit tests with byte-exact expectations; fuzz-style tests for decoders ✅ |
 | Client against a printer | `FakeIppPrinter` speaks real HTTP/IPP over a loopback socket, with fault injection ✅ |
 | Whole pipeline | Planner, raster backend, PWG writer, IPP client and job protocol against the fake printer, checking the bytes and attributes it received ✅ |
-| Raster output | The PWG Raster writer reproduces the spec's own sample encodings byte for byte ✅; golden-file tests of rendered pages 📋 |
+| Raster output | The PWG Raster writer reproduces the spec's own sample encodings byte for byte ✅; the PCL XL writer is rendered pixel for pixel by GhostPCL, run as an external tool (opt-in) ✅; golden-file tests of rendered pages 📋 |
 | Layout | Property tests: every placed page stays inside the printable area; booklet order is exact ✅ |
 | UI | Compose tests on the emulator, driving the app against `FakeIppPrinter` 📋 |
 | Real hardware | A per-printer checklist in [printers/](printers/); results go into the compatibility notes |
