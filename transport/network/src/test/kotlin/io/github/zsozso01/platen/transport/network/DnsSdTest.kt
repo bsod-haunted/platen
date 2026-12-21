@@ -2,6 +2,7 @@ package io.github.zsozso01.platen.transport.network
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -41,6 +42,41 @@ class DnsSdTest {
         assertNull(p.color, "unknown stays unknown")
         assertNull(p.makeAndModel)
         assertEquals("/ipp/print", DnsSdPrinters.fromService(DnsSdService("x", "h", 1, emptyMap(), false))!!.path, "no rp: the usual path")
+    }
+
+    /** The TXT record of an `ippeveprinter` started as an AirPrint printer (`-r _universal`), UUID replaced. */
+    private val airPrint = DnsSdService(
+        instanceName = "Platen Test",
+        host = "192.0.2.4",
+        port = 8631,
+        txt = mapOf(
+            "rp" to "ipp/print", "ty" to "Platen Test Printer", "adminurl" to "https://example.local:8631/", "note" to "",
+            "pdl" to "application/pdf,image/jpeg,image/pwg-raster,image/urf", "Color" to "F", "Duplex" to "T",
+            "UUID" to "00000000-0000-4000-8000-000000000001", "TLS" to "1.2", "URF" to "CP1,IS1-4-5-19,MT1-2-3-4-5-6,RS600,V1.4,W8,DM1",
+            "txtvers" to "1", "qtotal" to "1",
+        ),
+        secure = false,
+    )
+
+    @Test
+    fun `an AirPrint record yields its URF keywords`() {
+        val p = DnsSdPrinters.fromService(airPrint)!!
+        assertTrue(p.airPrint)
+        assertEquals(listOf("CP1", "IS1-4-5-19", "MT1-2-3-4-5-6", "RS600", "V1.4", "W8", "DM1"), p.urf)
+        assertEquals(false, p.color)
+        assertEquals(true, p.duplex)
+        assertEquals("ipp://192.0.2.4:8631/ipp/print", p.address)
+    }
+
+    @Test
+    fun `a printer without Apple Raster is not AirPrint`() {
+        assertFalse(DnsSdPrinters.fromService(deskjet)!!.airPrint, "no URF key")
+        for (value in listOf("none", " NONE ", "", " , ,")) {
+            val p = DnsSdPrinters.fromService(DnsSdService("x", "h", 631, mapOf("URF" to value), false))!!
+            assertFalse(p.airPrint, "URF=\"$value\"")
+            assertEquals(emptyList(), p.urf)
+        }
+        assertEquals(listOf("W8", "RS300"), DnsSdPrinters.fromService(DnsSdService("x", "h", 631, mapOf("urf" to " W8 ,,RS300 "), false))!!.urf, "key case and stray separators are tolerated")
     }
 
     @Test
