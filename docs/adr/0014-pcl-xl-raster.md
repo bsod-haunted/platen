@@ -15,7 +15,7 @@ written from the specification. The free interpreter, GhostPCL, is AGPL (ADR 000
 Platen writes PCL XL only as raster pages, on the same banded rasteriser the other raster backends use: one
 session at the job's resolution (`UnitsPerMeasure` = dpi), and per face one page whose 8-bit grey or RGB pixels
 are painted at one pixel per user unit with the source-copy ROP. White is not sent: the page starts white, so
-only bands of rows that are not all white (short white gaps folded in, at most 128 rows) become images, each
+only bands of rows that are not all white (short white gaps folded in, at most 4 MiB of pixels) become images, each
 placed by `SetCursor` and sent as exactly one `ReadImage` block. Rows are padded to four bytes; each band is
 compressed with `eRLECompression` (PackBits, runs never crossing a row) and with `eDeltaRowCompression`, and the
 smaller goes out. Delta rows are protocol class 2.1, so the stream header says `2;1`; a switch in the backend

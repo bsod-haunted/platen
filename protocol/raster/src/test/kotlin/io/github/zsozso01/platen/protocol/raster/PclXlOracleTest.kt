@@ -90,7 +90,7 @@ class PclXlOracleTest {
         }
     }
 
-    private fun check(space: PclXlColorSpace, media: PclXlMediaSize, widthIn: Double, heightIn: Double, dpi: Int, deltaRow: Boolean = true) {
+    private fun check(space: PclXlColorSpace, media: PclXlMediaSize, widthIn: Double, heightIn: Double, dpi: Int, deltaRow: Boolean = true, bandRows: Int? = 64) {
         val gpcl6 = gpcl6 ?: return
         val work = createTempDirectory("platen-gpcl6").toFile()
         try {
@@ -101,7 +101,7 @@ class PclXlOracleTest {
                 page to pixels(page, n)
             } + listOf(PclXlPage(width, height, space, media) to List(height) { ByteArray(width * space.bytesPerPixel) { -1 } })
             val out = ByteArrayOutputStream()
-            PclXlWriter(out, dpi, deltaRow = deltaRow).use { w ->
+            PclXlWriter(out, dpi, deltaRow = deltaRow, bandRows = bandRows).use { w ->
                 for ((page, rows) in pages) {
                     w.startPage(page)
                     rows.forEach(w::writeLine)
@@ -109,10 +109,12 @@ class PclXlOracleTest {
                 }
             }
             val stream = out.toByteArray()
-            // Make sure the stream took the paths this check is meant to cover.
-            val modes = PclXlReader(stream.inputStream()).let { r -> generateSequence { r.nextOperator() }.filter { it.code == PclXl.Op.READ_IMAGE }.map { it.int(PclXl.Attr.COMPRESS_MODE) }.toSet() }
-            assertTrue(PclXl.Enum.RLE_COMPRESSION in modes, "no RLE block")
-            assertEquals(deltaRow, PclXl.Enum.DELTA_ROW_COMPRESSION in modes, "delta-row blocks: $modes")
+            if (bandRows != null) {
+                // Small bands: make sure the stream took the paths this check is meant to cover.
+                val modes = PclXlReader(stream.inputStream()).let { r -> generateSequence { r.nextOperator() }.filter { it.code == PclXl.Op.READ_IMAGE }.map { it.int(PclXl.Attr.COMPRESS_MODE) }.toSet() }
+                assertTrue(PclXl.Enum.RLE_COMPRESSION in modes, "no RLE block")
+                assertEquals(deltaRow, PclXl.Enum.DELTA_ROW_COMPRESSION in modes, "delta-row blocks: $modes")
+            }
 
             val rendered = render(gpcl6, stream, if (space == PclXlColorSpace.GRAY) "pgmraw" else "ppmraw", dpi, work)
             assertEquals(pages.size, rendered.size, "page count")
@@ -153,5 +155,8 @@ class PclXlOracleTest {
         check(PclXlColorSpace.RGB, PclXlMediaSize.Standard(PclXlMediaSize.Named.A4), 8.2677, 11.6929, 60, deltaRow = false)
 
     @Test
-    fun `gpcl6 renders 600 dpi grey A4 pixel for pixel`() = check(PclXlColorSpace.GRAY, PclXlMediaSize.Standard(PclXlMediaSize.Named.A4), 8.2677, 11.6929, 600)
+    fun `gpcl6 renders 600 dpi grey A4 in bands of the default size pixel for pixel`() = check(PclXlColorSpace.GRAY, PclXlMediaSize.Standard(PclXlMediaSize.Named.A4), 8.2677, 11.6929, 600, bandRows = null)
+
+    @Test
+    fun `gpcl6 renders 300 dpi RGB A4 in bands of the default size pixel for pixel`() = check(PclXlColorSpace.RGB, PclXlMediaSize.Standard(PclXlMediaSize.Named.A4), 8.2677, 11.6929, 300, bandRows = null)
 }

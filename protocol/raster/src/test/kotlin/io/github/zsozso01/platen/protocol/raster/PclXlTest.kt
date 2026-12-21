@@ -17,7 +17,7 @@ class PclXlTest {
     private fun write(
         dpi: Int = 100,
         deltaRow: Boolean = true,
-        bandRows: Int = PclXlWriter.DEFAULT_BAND_ROWS,
+        bandRows: Int? = null,
         pages: List<Pair<PclXlPage, List<ByteArray>>>,
     ): ByteArray {
         val out = ByteArrayOutputStream()
