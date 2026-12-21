@@ -1,5 +1,6 @@
 package io.github.zsozso01.platen.route.ipp
 
+import io.github.zsozso01.platen.backend.raster.PclXlBackend
 import io.github.zsozso01.platen.backend.raster.PwgRasterBackend
 import io.github.zsozso01.platen.backend.raster.UrfBackend
 import io.github.zsozso01.platen.core.engine.PrintEngine
@@ -36,12 +37,12 @@ class LivePrinterTest {
         val spool = createTempDirectory("platen-live").toFile()
         try {
             val engine = PrintEngine(
-                backends = mapOf(DocumentFormat.PWG_RASTER to PwgRasterBackend(), DocumentFormat.URF to UrfBackend()),
+                backends = mapOf(DocumentFormat.PWG_RASTER to PwgRasterBackend(), DocumentFormat.URF to UrfBackend(), DocumentFormat.PCLXL to PclXlBackend()),
                 spoolDir = spool,
                 rasterizer = { SolidBlockRasterizer() },
                 dispatcher = kotlinx.coroutines.Dispatchers.IO,
             )
-            for (format in listOf(DocumentFormat.PWG_RASTER, DocumentFormat.URF).filter(caps::supports)) {
+            for (format in listOf(DocumentFormat.PWG_RASTER, DocumentFormat.URF, DocumentFormat.PCLXL).filter(caps::supports)) {
                 val only = caps.copy(formats = listOf(format))
                 val protocol = object : io.github.zsozso01.platen.core.engine.JobProtocol by IppJobProtocol(
                     IppEndpoint(connector(address), address.hostHeader, found.path, found.printerUri),
