@@ -98,11 +98,12 @@ protocol/               Wire formats. Pure Kotlin, no Android, no core.
   ieee1284/             Device ID parser                                   ✅
   pjl/                  Printer Job Language                               ✅
   ipp/                  IPP codec, HTTP framing, client, typed attributes  ✅
-  raster/               PWG Raster writer and reader                       ✅
-                        (Apple Raster / URF to follow)                     📋
+  raster/               PWG Raster and Apple Raster (URF) writers and
+                        readers                                            ✅
 
 backend/                Page-language writers (depend on core + protocol)
-  raster/               Stream planned faces into the PWG Raster writer    ✅
+  raster/               Stream planned faces into the PWG Raster or
+                        Apple Raster writer                                ✅
   pdf/                  A PDF whose pages are the rendered faces (for
                         printers that take PDF but no raster format)       ✅
                         (PDF pass-through needs no writer: the engine
