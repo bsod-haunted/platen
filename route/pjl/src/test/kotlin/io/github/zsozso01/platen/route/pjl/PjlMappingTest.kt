@@ -1,14 +1,17 @@
 package io.github.zsozso01.platen.route.pjl
 
+import io.github.zsozso01.platen.core.engine.PrintPlanner
 import io.github.zsozso01.platen.core.engine.PrinterJobSettings
 import io.github.zsozso01.platen.core.model.CapabilityKey
 import io.github.zsozso01.platen.core.model.ColorMode
 import io.github.zsozso01.platen.core.model.DocumentFormat
 import io.github.zsozso01.platen.core.model.MediaSize
 import io.github.zsozso01.platen.core.model.MediaSource
+import io.github.zsozso01.platen.core.model.PrintSettings
 import io.github.zsozso01.platen.core.model.PrinterIssue
 import io.github.zsozso01.platen.core.model.PrinterState
 import io.github.zsozso01.platen.core.model.Provenance
+import io.github.zsozso01.platen.core.model.Quality
 import io.github.zsozso01.platen.core.model.Severity
 import io.github.zsozso01.platen.core.model.Sides
 import io.github.zsozso01.platen.protocol.ieee1284.Ieee1284DeviceId
@@ -16,6 +19,7 @@ import io.github.zsozso01.platen.protocol.pjl.PjlJobSettings
 import io.github.zsozso01.platen.protocol.pjl.PjlStatus
 import io.github.zsozso01.platen.protocol.pjl.PjlVariable
 import io.github.zsozso01.platen.protocol.pjl.PjlVariableParser
+import io.github.zsozso01.platen.testing.support.SyntheticDocument
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -43,7 +47,7 @@ class PjlMappingTest {
     @Test
     fun `capabilities come from the printer's own lists`() {
         val caps = PjlCapabilityMapper.map(null, config, variables)
-        assertEquals(listOf(DocumentFormat.PDF, DocumentFormat.POSTSCRIPT, DocumentFormat.PCL), caps.formats.sortedBy { it.mime })
+        assertEquals(listOf(DocumentFormat.PDF, DocumentFormat.POSTSCRIPT, DocumentFormat.PCL, DocumentFormat.PCLXL), caps.formats.sortedBy { it.mime })
         assertEquals(setOf(Sides.ONE_SIDED, Sides.TWO_SIDED_LONG_EDGE, Sides.TWO_SIDED_SHORT_EDGE), caps.sides)
         assertEquals(listOf(MediaSize.LETTER.widthHundredthsMm, MediaSize.A4.widthHundredthsMm, MediaSize.A5.widthHundredthsMm), caps.mediaSizes.map { it.widthHundredthsMm })
         assertEquals(MediaSize.A4.widthHundredthsMm, caps.defaultMedia?.widthHundredthsMm)
@@ -83,6 +87,63 @@ class PjlMappingTest {
     fun `installed papers from INFO CONFIG fill in when VARIABLES lists none`() {
         val caps = PjlCapabilityMapper.map(null, vars("PAPERS [2 ENUMERATED]", "A4", "LEGAL"), emptyList())
         assertEquals(2, caps.mediaSizes.size)
+    }
+
+    // --- PCL XL parameters -------------------------------------------------------------------------
+
+    @Test
+    fun `a PCL XL printer that says nothing more gets grey at 300 and 600 dpi, both assumed`() {
+        for (token in listOf("PCLXL", "PCL6", "PCL XL")) {
+            val id = Ieee1284DeviceId.parse("MFG:Acme;MDL:Laser 6;CMD:PJL,PCL,$token;CLS:PRINTER;")
+            val caps = PjlCapabilityMapper.map(id, emptyList(), emptyList())
+            assertTrue(caps.supports(DocumentFormat.PCLXL), token)
+            assertEquals(Provenance.DEVICE_ID_HINT, caps.provenanceOf(CapabilityKey.FORMATS), token)
+            assertEquals(listOf("sgray_8"), caps.raster?.colorTypes, token)
+            assertEquals(listOf(300, 600), caps.raster?.resolutionsDpi, token)
+            assertEquals(setOf(ColorMode.MONOCHROME), caps.colorModes, token)
+            assertEquals(Provenance.ASSUMED, caps.provenanceOf(CapabilityKey.COLOR), token)
+            assertEquals(Provenance.ASSUMED, caps.provenanceOf(CapabilityKey.RESOLUTION), token)
+            assertEquals(Provenance.ASSUMED, caps.provenanceOf(CapabilityKey.RASTER), token)
+        }
+    }
+
+    @Test
+    fun `PCL 5 alone is not taken for PCL XL`() {
+        val caps = PjlCapabilityMapper.map(Ieee1284DeviceId.parse("MFG:Acme;MDL:Old;CMD:PJL,PCL5E;CLS:PRINTER;"), emptyList(), emptyList())
+        assertEquals(listOf(DocumentFormat.PCL), caps.formats)
+        assertNull(caps.raster)
+    }
+
+    @Test
+    fun `a colour PCL XL printer keeps sRGB and its own resolutions and copies`() {
+        val caps = PjlCapabilityMapper.map(
+            null,
+            vars("LANGUAGES [2 ENUMERATED]", "PCL", "PCLXL"),
+            vars("RENDERMODE=COLOR [2 ENUMERATED]", "COLOR", "GRAYSCALE", "RESOLUTION=600 [2 ENUMERATED]", "600", "1200", "COPIES=1 [2 RANGE]", "1", "999"),
+        )
+        assertEquals(listOf("sgray_8", "srgb_8"), caps.raster?.colorTypes)
+        assertEquals(listOf(600, 1200), caps.raster?.resolutionsDpi)
+        assertTrue(ColorMode.COLOR in caps.colorModes)
+        assertEquals(Provenance.REPORTED_PJL, caps.provenanceOf(CapabilityKey.RASTER))
+        // A PCL XL job goes out inside a PJL job header, so the printer makes the copies.
+        assertEquals(999, caps.maxCopies)
+    }
+
+    @Test
+    fun `the planner sends a PCL XL-only printer grey PCL XL`() {
+        val caps = PjlCapabilityMapper.map(Ieee1284DeviceId.parse("MFG:Acme;MDL:Laser 6;CMD:PJL,PCLXL;CLS:PRINTER;"), emptyList(), emptyList())
+        val plan = PrintPlanner.plan(SyntheticDocument.a4Pages(2), PrintSettings(), caps)
+        assertEquals(DocumentFormat.PCLXL, plan.format)
+        assertEquals("sgray_8", plan.raster?.pwgType)
+        assertEquals(300, plan.raster?.dpi)
+        assertEquals(600, PrintPlanner.plan(SyntheticDocument.a4Pages(1), PrintSettings(quality = Quality.HIGH), caps).raster?.dpi)
+    }
+
+    @Test
+    fun `a printer that takes PDF and PCL XL is given no raster assumption`() {
+        val caps = PjlCapabilityMapper.map(Ieee1284DeviceId.parse("MFG:HP;MDL:LJ;CMD:PJL,PCLXL,PDF;CLS:PRINTER;"), emptyList(), emptyList())
+        assertNull(caps.raster)
+        assertEquals(setOf(ColorMode.AUTO), caps.colorModes)
     }
 
     // --- job ticket -------------------------------------------------------------------------------

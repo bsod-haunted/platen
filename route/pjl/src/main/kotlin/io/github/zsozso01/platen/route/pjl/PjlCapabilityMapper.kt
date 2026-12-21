@@ -10,6 +10,7 @@ import io.github.zsozso01.platen.core.model.Orientation
 import io.github.zsozso01.platen.core.model.PrinterCapabilities
 import io.github.zsozso01.platen.core.model.Provenance
 import io.github.zsozso01.platen.core.model.Quality
+import io.github.zsozso01.platen.core.model.RasterProfile
 import io.github.zsozso01.platen.core.model.Sides
 import io.github.zsozso01.platen.protocol.ieee1284.Ieee1284DeviceId
 import io.github.zsozso01.platen.protocol.ieee1284.PrinterLanguage
@@ -36,7 +37,8 @@ internal object PjlCapabilityMapper {
         val formats = buildList {
             if (PrinterLanguage.PDF in languages) add(DocumentFormat.PDF)
             if (PrinterLanguage.POSTSCRIPT in languages) add(DocumentFormat.POSTSCRIPT)
-            if (PrinterLanguage.PCL5 in languages || PrinterLanguage.PCLXL in languages) add(DocumentFormat.PCL)
+            if (PrinterLanguage.PCL5 in languages) add(DocumentFormat.PCL)
+            if (PrinterLanguage.PCLXL in languages) add(DocumentFormat.PCLXL)
         }
         if (formats.isNotEmpty()) provenance[CapabilityKey.FORMATS] = if (fromConfig.isNotEmpty()) Provenance.REPORTED_PJL else Provenance.DEVICE_ID_HINT
 
@@ -67,12 +69,29 @@ internal object PjlCapabilityMapper {
         if (resolutions.isNotEmpty()) provenance[CapabilityKey.RESOLUTION] = Provenance.REPORTED_PJL
 
         val renderModes = allowed("RENDERMODE").map { it.uppercase() }
-        val colors = when {
+        var colors = when {
             "COLOR" in renderModes -> setOf(ColorMode.AUTO, ColorMode.COLOR, ColorMode.MONOCHROME)
             renderModes.isNotEmpty() -> setOf(ColorMode.MONOCHROME)
             else -> setOf(ColorMode.AUTO)
         }
         if (renderModes.isNotEmpty()) provenance[CapabilityKey.COLOR] = Provenance.REPORTED_PJL
+
+        // PCL XL: what to rasterise to, for a printer whose raster jobs go out as PCL XL because it takes no PDF.
+        // Without a raster profile the planner would send 24-bit colour, which a black-and-white laser has no use
+        // for. Grey unless PJL says the printer prints colour; resolutions as PJL lists them, else 300 and 600 dpi,
+        // which PCL XL lasers commonly take (the image is scaled to the page in any case, so a wrong guess costs
+        // sharpness, never the page). The copy count goes in the PJL job header as for any other PJL job.
+        var raster: RasterProfile? = null
+        if (DocumentFormat.PCLXL in formats && DocumentFormat.PDF !in formats) {
+            val colorTypes = if ("COLOR" in renderModes) listOf("sgray_8", "srgb_8") else listOf("sgray_8")
+            if (renderModes.isEmpty()) {
+                colors = setOf(ColorMode.MONOCHROME)
+                provenance[CapabilityKey.COLOR] = Provenance.ASSUMED
+            }
+            if (resolutions.isEmpty()) provenance[CapabilityKey.RESOLUTION] = Provenance.ASSUMED
+            provenance[CapabilityKey.RASTER] = if (renderModes.isNotEmpty() || resolutions.isNotEmpty()) Provenance.REPORTED_PJL else Provenance.ASSUMED
+            raster = RasterProfile(colorTypes = colorTypes, resolutionsDpi = resolutions.ifEmpty { ASSUMED_PCLXL_DPI })
+        }
 
         // ECONOMODE is the only quality-like control PJL offers; draft maps onto it.
         val qualities = if (allowed("ECONOMODE").isNotEmpty()) setOf(Quality.NORMAL, Quality.DRAFT) else emptySet()
@@ -94,7 +113,11 @@ internal object PjlCapabilityMapper {
             supportsPageRanges = false,
             orientations = setOf(Orientation.PORTRAIT, Orientation.LANDSCAPE),
             unprintableMargins = ASSUMED_MARGINS,
+            raster = raster,
             provenance = provenance,
         )
     }
+
+    /** The resolutions assumed for a PCL XL printer that reports none. */
+    private val ASSUMED_PCLXL_DPI = listOf(300, 600)
 }

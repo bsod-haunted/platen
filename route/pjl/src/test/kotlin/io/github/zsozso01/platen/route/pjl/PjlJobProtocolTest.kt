@@ -259,6 +259,17 @@ class PjlJobProtocolTest {
     }
 
     @Test
+    fun `a PCL XL job enters PCL XL and arrives intact`() {
+        val printer = fake(languages = listOf("PCL", "PCLXL"))
+        val payload = ") HP-PCL XL;2;0;Comment Platen\n".toByteArray() + ByteArray(500) { (it * 13).toByte() }
+        val events = run(protocol(printer), submission(payload, format = DocumentFormat.PCLXL))
+        assertEquals(JobEvent.Completed, events.terminal())
+        val job = printer.jobs.single()
+        assertEquals("PCLXL", job.language)
+        assertContentEquals(payload, job.data)
+    }
+
+    @Test
     fun `an unsupported format is refused before the printer is touched`() {
         val printer = fake()
         val events = run(protocol(printer), submission(format = DocumentFormat.PWG_RASTER))
